@@ -30,6 +30,37 @@ enum ReadingHighlight {
         return found.sorted { $0.range.location < $1.range.location }
     }
 
+    /// Generated dialogue can wrap paths or names in Markdown backticks (`/courses/review`). The
+    /// label shows plain text, so drop the backticks and return where each span sits, ready for a
+    /// monospaced font. An unpaired backtick stays as it is.
+    static func inlineCode(_ text: String) -> (text: String, spans: [NSRange]) {
+        var out = ""
+        var spans: [NSRange] = []
+        var rest = Substring(text)
+        while let open = rest.firstIndex(of: "`") {
+            let afterOpen = rest.index(after: open)
+            guard let close = rest[afterOpen...].firstIndex(of: "`"), close > afterOpen else { break }
+            out += rest[..<open]
+            let code = String(rest[afterOpen..<close])
+            spans.append(NSRange(location: (out as NSString).length, length: (code as NSString).length))
+            out += code
+            rest = rest[rest.index(after: close)...]
+        }
+        out += rest
+        return (out, spans)
+    }
+
+    @MainActor
+    static func applyCodeFont(_ spans: [NSRange], to text: NSAttributedString, size: CGFloat) -> NSAttributedString {
+        guard !spans.isEmpty else { return text }
+        let styled = NSMutableAttributedString(attributedString: text)
+        let font = NSFont.monospacedSystemFont(ofSize: size * 0.92, weight: .regular)
+        for span in spans where NSMaxRange(span) <= styled.length {
+            styled.addAttribute(.font, value: font, range: span)
+        }
+        return styled
+    }
+
     /// Marks the card word behind an underlined term. A `.link` cannot be used for this: AppKit
     /// hands a link click to LaunchServices before the label ever sees the mouse, and macOS then
     /// offers to find an app for the URL.

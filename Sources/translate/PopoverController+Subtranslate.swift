@@ -234,7 +234,7 @@ extension PopoverController {
         let color: NSColor
         switch style {
         case .normal: color = Palette.bodyText
-        case .loading: color = Palette.loadingText
+        case .loading: color = streaming ? Palette.bodyText : Palette.loadingText
         case .error: color = .systemRed
         }
         section.lastResultRaw = value
@@ -244,7 +244,7 @@ extension PopoverController {
             textToDisplay,
             font: .systemFont(ofSize: ChromeLayout.bodyFontSize),
             color: color,
-            markdown: style == .normal
+            markdown: style == .normal || streaming
         )
         applyStructuredSubLearnCard(section, raw: value, style: style)
         updateSubButtons(section)

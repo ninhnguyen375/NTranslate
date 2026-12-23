@@ -277,7 +277,14 @@ extension PopoverController {
         }
         reviewWindowController.onWindowClosed = { [weak self] in
             // Async: the closing window still reports visible inside windowWillClose.
-            DispatchQueue.main.async { self?.demoteAfterStudyWindow() }
+            DispatchQueue.main.async {
+                self?.demoteAfterStudyWindow()
+                // Drop the closed window and its view tree (~30 MB after a Reading session);
+                // the getter rebuilds it on the next open.
+                if self?._reviewWindowController?.window?.isVisible != true { self?._reviewWindowController = nil }
+                // Next turn, once AppKit has torn the view tree down.
+                DispatchQueue.main.async { MemoryRelief.release() }
+            }
         }
         reviewWindowController.showReview()
         promoteForStudyWindow()

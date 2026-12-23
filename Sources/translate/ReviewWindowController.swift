@@ -214,6 +214,29 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
             self.stopAudio()
             self.onTranslateSentence?(line)
         }
+        let quickTranslate: (String, @escaping @MainActor (String) -> Void) -> Void = { [weak self] text, done in
+            guard let self, let translator = self.translator, let config = self.config else {
+                done("Translator unavailable")
+                return
+            }
+            guard text.count <= config.maxTranslateLength else {
+                done(PopoverFeedback.textTooLong)
+                return
+            }
+            let source = LanguageDetector.detectedPhraseLanguage(text, candidates: config.languages)
+                ?? LanguageDetector.detectedLanguage(text)
+            let target = source == config.resolvedNativeLang ? (config.targetLanguages.first { $0 != source && $0 != LanguageDetector.autoDetect } ?? "English") : config.resolvedNativeLang
+            translator.translate(text, sourceLang: source, targetLang: target, stream: false) { result in
+                Task { @MainActor in
+                    switch result {
+                    case .success(let value): done(value.text)
+                    case .failure(let error): done("Error: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+        sessionView.readingChatView.onQuickTranslate = quickTranslate
+        cardSelectionBar.onQuickTranslate = quickTranslate
         cardSelectionBar.onSpeak = { [weak self] text, isSlow in self?.speakCardSelection(text, slow: isSlow) }
         cardSelectionBar.onLearn = { [weak self] text in
             self?.stopAudio()
@@ -222,6 +245,9 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         cardSelectionBar.onTranslate = { [weak self] text in
             self?.stopAudio()
             self?.onTranslateSentence?(text)
+        }
+        NotificationCenter.default.addObserver(forName: TextZoom.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sessionView.applyTextZoom() }
         }
         NotificationCenter.default.addObserver(
             self,
@@ -406,8 +432,8 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         if let due = record.dueDate {
             let days = calendar.dateComponents(
                 [.day],
-                from: calendar.startOfDay(for: due),
-                to: calendar.startOfDay(for: currentDate)
+                from: ReviewPlanner.dueDayStart(for: due, calendar: calendar),
+                to: ReviewPlanner.studyDayStart(for: currentDate, calendar: calendar)
             ).day ?? 0
             daysOverdue = max(0, days)
         }
@@ -455,16 +481,32 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         recordsToReview = plannedRecords()
         // "Review Anyway" on a day with nothing due still deserves cards to look at.
         if recordsToReview.isEmpty {
-            startPracticeReview(shuffled: false)
+            startPracticeReview(shuffled: false, limit: sessionLimit)
             return
         }
         beginSession()
     }
 
-    private func startPracticeReview(shuffled: Bool, records: [TranslationRecord]? = nil) {
+    /// Practice never writes the SRS schedule, so when each card was last drilled is kept here
+    /// to let the next practice session continue with other cards.
+    private static let practicedAtKey = "local.ninh.ntranslate.practicedAt"
+
+    private var practicedAt: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: Self.practicedAtKey) as? [String: Date] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.practicedAtKey) }
+    }
+
+    private func startPracticeReview(shuffled: Bool, records: [TranslationRecord]? = nil, limit: Int? = nil) {
         var pool = records ?? store.records.filter { $0.isSaved }
         guard !pool.isEmpty else { return }
-        if shuffled { pool.shuffle() }
+        if shuffled {
+            pool.shuffle()
+        } else if records == nil {
+            let practiced = practicedAt
+            pool = ReviewPlanner.leastRecentlySeen(pool, limit: limit) {
+                max($0.lastReviewedAt ?? .distantPast, practiced[$0.id.uuidString] ?? .distantPast)
+            }
+        }
         isPracticeMode = true
         recordsToReview = ReviewPlanner.interleave(pool) { $0.sourceText }
         beginSession()
@@ -507,8 +549,9 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
             } catch {
                 NSLog("[NTranslate] Failed to update SRS: \(error.localizedDescription)")
             }
-        } else if sessionBaseline[record.id] == nil {
-            sessionBaseline[record.id] = stored
+        } else {
+            if sessionBaseline[record.id] == nil { sessionBaseline[record.id] = stored }
+            practicedAt[record.id.uuidString] = Date()
         }
 
         if let previousGrade {
@@ -548,6 +591,8 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
                 NSLog("[NTranslate] Failed to undo grade: \(error.localizedDescription)")
                 return
             }
+        } else if snapshot.previousGrade == nil {
+            practicedAt[snapshot.record.id.uuidString] = nil
         }
         // The relearning copy that grade may have queued is no longer wanted.
         if let queued = recordsToReview.dropFirst(snapshot.index + 1).firstIndex(where: { $0.id == snapshot.record.id }) {
@@ -691,8 +736,8 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         if let last = record.lastReviewedAt {
             let days = Calendar.current.dateComponents(
                 [.day],
-                from: Calendar.current.startOfDay(for: last),
-                to: Calendar.current.startOfDay(for: Date())
+                from: ReviewPlanner.studyDayStart(for: last),
+                to: ReviewPlanner.studyDayStart(for: Date())
             ).day ?? 0
             pills.append(days <= 0 ? "reviewed today" : "reviewed \(Plural.count(days, "day")) ago")
         }
@@ -1105,34 +1150,49 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         }
     }
 
-    private func showResultTranslation() {
-        guard let sentence = resultSentence, currentIndex < recordsToReview.count else { return }
-        let record = recordsToReview[currentIndex]
+    private var resultTranslations: [String: String] = [:]
+    private var pendingResultTranslations = Set<String>()
+
+    private func resultTranslationKey(_ sentence: String, record: TranslationRecord) -> String {
+        "\(record.sourceLanguage)\n\(record.targetLanguage)\n\(sentence)"
+    }
+
+    private func prefetchResultTranslation(_ sentence: String, for record: TranslationRecord) {
+        let key = resultTranslationKey(sentence, record: record)
+        guard resultTranslations[key] == nil, !pendingResultTranslations.contains(key) else { return }
         let card = LearnCard.parse(record.resultText)
-        sessionView.contextLabel.stringValue = ""
-        sessionView.contextLabel.isHidden = true
         if let example = card.examples.first(where: {
-            $0.sentence.trimmingCharacters(in: .whitespacesAndNewlines) == sentence
-                && !$0.translation.isEmpty
+            $0.sentence.trimmingCharacters(in: .whitespacesAndNewlines) == sentence && !$0.translation.isEmpty
         }) {
-            sessionView.contextLabel.stringValue = example.translation
-            sessionView.contextLabel.isHidden = false
+            resultTranslations[key] = example.translation
             return
         }
-        _ = translator?.translate(sentence, sourceLang: record.sourceLanguage,
-                                  targetLang: record.targetLanguage, stream: false) { [weak self] result in
+        guard let translator else { return }
+        pendingResultTranslations.insert(key)
+        _ = translator.translate(sentence, sourceLang: record.sourceLanguage,
+                                 targetLang: record.targetLanguage, stream: false) { [weak self] result in
             Task { @MainActor in
-                guard let self, self.screen == .session, !self.isReadingMode,
+                guard let self else { return }
+                self.pendingResultTranslations.remove(key)
+                guard case let .success(translation) = result else { return }
+                self.resultTranslations[key] = translation.text
+                guard self.screen == .session, !self.isReadingMode,
                       self.resultSentence == sentence, !self.isAnswerRevealed,
                       self.currentIndex < self.recordsToReview.count,
                       self.recordsToReview[self.currentIndex].id == record.id else { return }
-                if case let .success(translation) = result {
-                    self.sessionView.contextLabel.stringValue = translation.text
-                    self.sessionView.contextLabel.isHidden = translation.text.isEmpty
-                    self.adjustWindowHeightForContentIfNeeded()
-                }
+                self.showResultTranslation()
+                self.adjustWindowHeightForContentIfNeeded()
             }
         }
+    }
+
+    private func showResultTranslation() {
+        guard let sentence = resultSentence, currentIndex < recordsToReview.count else { return }
+        let record = recordsToReview[currentIndex]
+        prefetchResultTranslation(sentence, for: record)
+        let translation = resultTranslations[resultTranslationKey(sentence, record: record)] ?? ""
+        sessionView.contextLabel.stringValue = translation
+        sessionView.contextLabel.isHidden = translation.isEmpty
     }
 
     private static func filledSentence(_ prompt: String, _ answer: String) -> String {
@@ -1141,6 +1201,7 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
 
     /// Fetches the result sentence's speech while the question is up, so it plays on submit.
     private func prefetchResultSentence(_ text: String, for record: TranslationRecord) {
+        prefetchResultTranslation(text, for: record)
         let model = SpeechModelResolver.model(for: record.sourceLanguage, config: config ?? AppConfig.load())
         guard let translator, WeaveAudioCache.load(text: text, model: model) == nil else { return }
         sentencePrefetch = (text, false)
@@ -1283,7 +1344,7 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         let progress = VocabProgressStore.shared.progress
         newWordsView.show(
             word: entry.w,
-            detail: entry.r,
+            detail: VocabPack.shared.card(for: entry),
             remaining: newWordsQueue.count - newWordsIndex,
             learned: newWordsLearned,
             known: progress.known.count,
@@ -1341,7 +1402,7 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
             timestamp: Date(),
             mode: .learn,
             sourceText: entry.w,
-            resultText: entry.r,
+            resultText: VocabPack.shared.card(for: entry),
             sourceLanguage: VocabPack.shared.packSourceLanguage.isEmpty ? "English" : VocabPack.shared.packSourceLanguage,
             targetLanguage: pair.targetLang,
             isSaved: false
@@ -1413,6 +1474,8 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
             }
             return event
         }
+        // Typing in any other editable field (e.g. the card's self-check) must not trigger shortcuts.
+        if isTypingOutsideMainAnswer { return event }
         switch screen {
         case .home:
             if chars == "\r" || chars == " " { startSession() }
@@ -1431,6 +1494,14 @@ final class ReviewWindowController: NSWindowController, NSWindowDelegate, @preco
         case .session:
             return handleSessionKey(event, chars: chars)
         }
+    }
+
+    /// The session's main answer field is excluded: `handleSessionKey` gives it its own Space rule.
+    private var isTypingOutsideMainAnswer: Bool {
+        guard let editor = window?.firstResponder as? NSTextView, editor.isEditable else { return false }
+        guard editor.isFieldEditor else { return !editor.isHiddenOrHasHiddenAncestor }
+        guard let field = editor.delegate as? NSTextField, field !== sessionView.answerField else { return false }
+        return !field.isHiddenOrHasHiddenAncestor
     }
 
     private func handleSessionKey(_ event: NSEvent, chars: String) -> NSEvent? {

@@ -2,6 +2,7 @@
 // with audio. Binds only to the Tailscale address (100.64.0.0/10), so nothing on the local Wi-Fi
 // can reach it, and every request must carry a random token kept in UserDefaults.
 import AppKit
+import CryptoKit
 import Vision
 
 @MainActor
@@ -33,7 +34,285 @@ final class PhoneStudyServer {
     }
 
     var link: String? {
-        host.map { "http://\($0):\(Self.port)/?t=\(Self.token)" }
+        if !PhoneCompanion.publicOrigin.isEmpty { return PhoneCompanion.publicOrigin + "/?t=" + Self.token }
+        return host.map { "http://\($0):\(Self.port)/?t=\(Self.token)" }
+    }
+
+    private(set) var companionReceipts: [String: String] = [:]
+    /// Digests of what the phone was last given, per entity. Only digests stay in memory: the
+    /// encoded JSON of every record used to be cached here (~25 MB) just to diff against.
+    /// Rows are re-encoded only when their record changes, which also keeps random question
+    /// picks stable, so an unchanged card is never re-sent.
+    private var companionRowDigests: [UUID: (updatedAt: Date, card: String?, history: String)] = [:]
+    private var companionRecordDigests: [UUID: (record: TranslationRecord, digest: String)] = [:]
+    private var companionPassageDigests: [String: (modified: Date, passage: String, summary: String)] = [:]
+    /// Entities encoded by the last incremental `companionDigests` pass, keyed "kind/id", so the
+    /// push that follows does not encode them twice. Small by construction; cleared after a push.
+    private var companionStash: [String: Data] = [:]
+
+    func loadCompanionReceipts() {
+        guard let store = store() else { return }
+        let url = store.directoryURL.appendingPathComponent("companion-receipts.json")
+        if let saved = try? Data(contentsOf: url), let receipts = try? JSONDecoder().decode([String: String].self, from: saved) { companionReceipts = receipts }
+    }
+
+    private func encodeCompanionRow(_ record: TranslationRecord) throws -> (card: Data?, history: Data) {
+        let id = record.id.uuidString
+        var card: Data?
+        if record.isSaved {
+            let parts = LearnCard.Encounter.split(record.sourceText)
+            var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+                Card(id: id, term: parts.term, context: parts.context, back: record.resultText, card: StructuredCard(record.resultText),
+                     question: Self.question(for: record, requested: nil), seen: Self.seen(record)))) as? [String: Any] ?? [:]
+            var questions: [String: Any] = [:]
+            for kind in ReviewPlanner.QuestionKind.allCases {
+                if let question = Self.question(for: record, requested: kind) {
+                    questions[String(kind.rawValue)] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(question))
+                }
+            }
+            object["questions"] = questions
+            card = try JSONSerialization.data(withJSONObject: object)
+        }
+        return (card, try JSONEncoder().encode(HistoryItem(record, full: true)))
+    }
+
+    private func encodeCompanionPassage(key: String, url: URL) throws -> (passage: Data, summary: Data)? {
+        guard let data = try? Data(contentsOf: url), let passage = try? JSONDecoder().decode(WeavePassage.self, from: data),
+              let detail = self.passage(key: key),
+              let summary = passages(from: [(key, passage)]).first else { return nil }
+        let entry: [String: Any] = ["key": key, "detail": try JSONSerialization.jsonObject(with: JSONEncoder().encode(detail)),
+                                    "raw": try JSONSerialization.jsonObject(with: data)]
+        return (try JSONSerialization.data(withJSONObject: entry), try JSONEncoder().encode(summary))
+    }
+
+    private func passageFiles() -> [(key: String, url: URL, modified: Date)] {
+        let directory = WeaveCache.directory()
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return urls.filter { $0.pathExtension == "json" }.compactMap { url in
+            guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
+            return (url.deletingPathExtension().lastPathComponent, url, modified)
+        }
+    }
+
+    /// Digest of every phone-facing entity, keyed by kind then id. Cheap after the first call:
+    /// only records and passages whose stamp changed are re-encoded. With `stash`, the JSON just
+    /// encoded is kept for `companionEntityWriter` (use it for incremental pushes, where few change).
+    func companionDigests(stash: Bool) throws -> [String: [String: String]] {
+        guard let store = store() else { throw URLError(.resourceUnavailable) }
+        let encoder = CompanionDateCoding.encoder()
+        var result: [String: [String: String]] = ["record": [:], "card": [:], "history": [:], "passage": [:], "summary": [:]]
+        companionStash = [:]
+        func keep(_ kind: String, _ id: String, _ data: Data) -> String {
+            if stash { companionStash[kind + "/" + id] = data }
+            return CompanionDelta.digest(data)
+        }
+        let live = Set(store.records.map(\.id))
+        var seen = Set<UUID>()
+        for record in store.companionRecords {
+            // JSONSerialization hands back autoreleased objects; without a pool per record a cold
+            // pass over thousands of records held all of them until the loop ended (~130 MB peak).
+            try autoreleasepool {
+                let id = record.id.uuidString
+                seen.insert(record.id)
+                if companionRecordDigests[record.id]?.record != record {
+                    companionRecordDigests[record.id] = (record, keep("record", id, try encoder.encode(record)))
+                }
+                result["record"]![id] = companionRecordDigests[record.id]!.digest
+                guard live.contains(record.id) else { return }
+                if companionRowDigests[record.id]?.updatedAt != record.updatedAt {
+                    let row = try encodeCompanionRow(record)
+                    companionRowDigests[record.id] = (record.updatedAt, row.card.map { keep("card", id, $0) }, keep("history", id, row.history))
+                }
+                let row = companionRowDigests[record.id]!
+                result["history"]![id] = row.history
+                if let card = row.card { result["card"]![id] = card }
+            }
+        }
+        // Forget deleted records so the digest caches do not grow for the life of the process.
+        companionRecordDigests = companionRecordDigests.filter { seen.contains($0.key) }
+        companionRowDigests = companionRowDigests.filter { live.contains($0.key) }
+        var passageKeys = Set<String>()
+        for file in passageFiles() {
+            if companionPassageDigests[file.key]?.modified != file.modified {
+                guard let encoded = try encodeCompanionPassage(key: file.key, url: file.url) else { continue }
+                companionPassageDigests[file.key] = (file.modified, keep("passage", file.key, encoded.passage), keep("summary", file.key, encoded.summary))
+            }
+            passageKeys.insert(file.key)
+            result["passage"]![file.key] = companionPassageDigests[file.key]!.passage
+            result["summary"]![file.key] = companionPassageDigests[file.key]!.summary
+        }
+        companionPassageDigests = companionPassageDigests.filter { passageKeys.contains($0.key) }
+        return result
+    }
+
+    /// Returns a function giving the JSON of one entity by kind and id: from the stash when the
+    /// last digest pass encoded it, otherwise encoded on the spot. Built once per push so a full
+    /// push does not search the record list per entity.
+    func companionEntityWriter() -> (String, String) throws -> Data? {
+        let records = Dictionary((store()?.companionRecords ?? []).map { ($0.id.uuidString, $0) }, uniquingKeysWith: { _, last in last })
+        let stash = companionStash
+        companionStash = [:]
+        let encoder = CompanionDateCoding.encoder()
+        let directory = WeaveCache.directory()
+        return { [weak self] kind, id in
+            if let data = stash[kind + "/" + id] { return data }
+            guard let self else { return nil }
+            return try autoreleasepool { () throws -> Data? in
+            switch kind {
+            case "record": return try records[id].map { try encoder.encode($0) }
+            case "card": return try records[id].flatMap { try self.encodeCompanionRow($0).card }
+            case "history": return try records[id].map { try self.encodeCompanionRow($0).history }
+            case "passage", "summary":
+                guard let encoded = try self.encodeCompanionPassage(key: id, url: directory.appendingPathComponent(id + ".json")) else { return nil }
+                return kind == "passage" ? encoded.passage : encoded.summary
+            default: return nil
+            }
+            }
+        }
+    }
+
+    private var lastCompanionDiskScan = Date.distantPast
+    private var lastCompanionWeaveStamp: [AnyHashable] = []
+
+    /// Changes whenever anything the phone sees may have changed. Only stat calls, no decoding.
+    /// Local edits bump `store.revision` at once; the disk scan for edits synced in from other
+    /// devices and for new passages runs at most every `diskScanInterval`, since the push timer
+    /// fires every 2 s and a directory scan each time kept the app awake for nothing.
+    func companionStamp(diskScanInterval: TimeInterval = 15) -> [AnyHashable] {
+        guard let store = store() else { return [] }
+        if Date().timeIntervalSince(lastCompanionDiskScan) >= diskScanInterval {
+            lastCompanionDiskScan = Date()
+            store.refresh()
+            let files = passageFiles()
+            lastCompanionWeaveStamp = [files.count, files.map(\.modified).max() ?? .distantPast]
+        }
+        VocabProgressStore.shared.load()
+        let progress = VocabProgressStore.shared.progress
+        return [store.revision] + lastCompanionWeaveStamp + [progress.known.count, progress.skipped.count, progress.known.hashValue, progress.skipped.hashValue]
+    }
+
+    func companionProvider() throws -> Data {
+        guard let translator = translator() else { return Data("{}".utf8) }
+        let provider: [String: Any] = ["chatURL": translator.config.apiBaseURL, "speechURL": translator.config.apiSpeechURL,
+                                       "apiKey": translator.apiKey, "speechKey": translator.effectiveSpeechKey,
+                                       "config": try JSONSerialization.jsonObject(with: JSONEncoder().encode(translator.config))]
+        return try JSONSerialization.data(withJSONObject: provider, options: .sortedKeys)
+    }
+
+    /// Writes the vocabulary array straight into the push body, one pack entry at a time, and
+    /// returns its digest. The old version built the whole ~30 MB array in memory first.
+    func writeCompanionVocabulary(to writer: inout CompanionDelta.BodyWriter) throws -> String {
+        var hasher = SHA256()
+        func emit(_ data: Data) throws {
+            hasher.update(data: data)
+            try writer.write(data)
+        }
+        var first = true
+        try emit(Data("[".utf8))
+        try VocabPack.shared.forEachEntry { entry in try autoreleasepool {
+            var item: [String: Any] = ["word": entry.w, "back": entry.r, "level": VocabDiscovery.level(of: entry).rawValue]
+            if let card = StructuredCard(entry.r) {
+                item["card"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(card))
+            }
+            if !first { try emit(Data(",".utf8)) }
+            first = false
+            try emit(try JSONSerialization.data(withJSONObject: item))
+        } }
+        try emit(Data("]".utf8))
+        return CompanionDelta.hex(hasher.finalize())
+    }
+
+    func applyCompanionChanges(_ data: Data) throws {
+        lastCompanionDiskScan = .distantPast // phone edits may write passages; rescan on the next stamp
+        struct Operation: Decodable {
+            let operationID: String
+            let path: String
+            let body: Data
+            let recordID: UUID?
+            let expectedUpdatedAt: Date?
+            let expectedRecord: TranslationRecord?
+            let resultRecord: TranslationRecord?
+            let passageKey: String?
+            let passageData: Data?
+            let expectedPassageData: Data?
+        }
+        struct Changes: Decodable { let operations: [Operation] }
+        let decoder = CompanionDateCoding.decoder()
+        let changes = try decoder.decode(Changes.self, from: data)
+        guard let store = store() else { throw URLError(.resourceUnavailable) }
+        let receiptsURL = store.directoryURL.appendingPathComponent("companion-receipts.json")
+        if let saved = try? Data(contentsOf: receiptsURL), let receipts = try? JSONDecoder().decode([String: String].self, from: saved) {
+            companionReceipts = receipts
+        }
+        for operation in changes.operations {
+            guard companionReceipts[operation.operationID] == nil else { continue }
+            if let id = operation.recordID {
+                guard let record = store.records.first(where: { $0.id == id }),
+                      let expected = operation.expectedUpdatedAt,
+                      abs(record.updatedAt.timeIntervalSince(expected)) < 0.001 || operation.resultRecord == record ||
+                        (record.lastReviewedAt == operation.expectedRecord?.lastReviewedAt && record.interval == operation.expectedRecord?.interval &&
+                         record.repetitions == operation.expectedRecord?.repetitions && record.isSaved == operation.expectedRecord?.isSaved &&
+                         record.resultText == operation.expectedRecord?.resultText) else {
+                    companionReceipts[operation.operationID] = "conflict"
+                    continue
+                }
+            }
+            if let expected = operation.expectedPassageData,
+               let payload = try? JSONSerialization.jsonObject(with: operation.body) as? [String: Any],
+               let key = payload["key"] as? String {
+                guard key.count == 64, key.allSatisfy(\.isHexDigit) else { throw URLError(.badServerResponse) }
+                let options: JSONSerialization.WritingOptions = [.sortedKeys]
+                let current = WeaveCache.load(key: key).flatMap { try? JSONEncoder().encode($0) }
+                let normalized: (Data) -> Data? = { data in
+                    guard let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
+                    return try? JSONSerialization.data(withJSONObject: value, options: options)
+                }
+                if current.flatMap(normalized) != normalized(expected) && current.flatMap(normalized) != operation.passageData.flatMap(normalized) {
+                    companionReceipts[operation.operationID] = "conflict"
+                    continue
+                }
+            }
+            if let key = operation.passageKey, let data = operation.passageData {
+                guard key.count == 64, key.allSatisfy(\.isHexDigit) else { throw URLError(.badServerResponse) }
+                let passage = try JSONDecoder().decode(WeavePassage.self, from: data)
+                try FileManager.default.createDirectory(at: WeaveCache.directory(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(passage).write(to: WeaveCache.url(for: key), options: .atomic)
+                companionReceipts[operation.operationID] = "applied"
+                try JSONEncoder().encode(companionReceipts).write(to: receiptsURL, options: .atomic)
+                continue
+            }
+            if var result = operation.resultRecord {
+                if let current = store.records.first(where: { $0.id == result.id }), current.updatedAt > result.updatedAt {
+                    result.sourceAudioPath = current.sourceAudioPath
+                    result.resultAudioPath = current.resultAudioPath
+                    result.openedAt = max(current.openedAt, result.openedAt)
+                    result.updatedAt = Date()
+                }
+                try store.append(result)
+                if operation.path == "/api/newword" {
+                    let word = VocabPack.normalize(result.sourceText)
+                    VocabProgressStore.shared.clearSkip(word: word)
+                    VocabProgressStore.shared.unmarkKnown(word: word)
+                }
+                store.flush()
+                companionReceipts[operation.operationID] = "applied"
+                try JSONEncoder().encode(companionReceipts).write(to: receiptsURL, options: .atomic)
+                continue
+            }
+            // Reuse the same validated handlers; companion operations never invoke a paid API.
+            guard ["/api/grade", "/api/record", "/api/newword", "/api/passage"].contains(operation.path) else { continue }
+            var succeeded = false
+            handle(Request(method: "POST", path: operation.path, query: ["t": Self.token], body: operation.body)) { status, _, _ in
+                succeeded = status == 200
+            }
+            guard succeeded else { throw URLError(.cannotWriteToFile) }
+            store.flush()
+            companionReceipts[operation.operationID] = "applied"
+            try JSONEncoder().encode(companionReceipts).write(to: receiptsURL, options: .atomic)
+        }
+        if !changes.operations.isEmpty {
+            try JSONEncoder().encode(companionReceipts).write(to: receiptsURL, options: .atomic)
+        }
     }
 
     /// Starts once Tailscale has an address. Safe to call again: a running listener is kept.
@@ -48,18 +327,20 @@ final class PhoneStudyServer {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = Self.port.bigEndian
-        inet_pton(AF_INET, ip, &addr.sin_addr)
+        inet_pton(AF_INET, PhoneCompanion.publicOrigin.isEmpty ? ip : "127.0.0.1", &addr.sin_addr)
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         guard bound == 0, listen(fd, 16) == 0 else { close(fd); return }
         listenSocket = fd
         host = ip
+        PhoneCompanion.start(self)
         Thread.detachNewThread { [weak self] in
             while true {
                 let client = accept(fd, nil, nil)
                 if client < 0 { return }
-                DispatchQueue.global().async { self?.serve(client) }
+                guard let server = self else { close(client); return }
+                DispatchQueue.global().async { server.serve(client) }
             }
         }
     }
@@ -175,9 +456,15 @@ final class PhoneStudyServer {
         switch (request.method, request.path) {
         case ("GET", "/"):
             // The token is baked into the manifest and icon links so a home-screen launch keeps it.
-            reply(200, "text/html; charset=utf-8", Data(PhoneStudyPage.html.replacingOccurrences(of: "__TOKEN__", with: Self.token).replacingOccurrences(of: "__VERSION__", with: Self.pageVersion).utf8))
+            reply(200, "text/html; charset=utf-8", Data(PhoneStudyPage.html.replacingOccurrences(of: "__TOKEN__", with: Self.token).replacingOccurrences(of: "__VERSION__", with: Self.pageVersion).replacingOccurrences(of: "__ADD_INS__", with: PhoneCompanion.origin).utf8))
         case ("GET", "/version"):
             reply(200, "text/plain", Data(Self.pageVersion.utf8))
+        case ("GET", "/health"):
+            json(["ok": true], reply)
+        case ("GET", "/add-ins"):
+            json(PhoneCompanion.origin.isEmpty ? [] : [PhoneCompanion.origin], reply)
+        case ("GET", "/sw.js"):
+            reply(200, "application/javascript", Data(PhoneStudyWorker.script.utf8))
         case ("GET", "/manifest.json"):
             reply(200, "application/manifest+json", Data(PhoneStudyPage.manifest.replacingOccurrences(of: "__TOKEN__", with: Self.token).utf8))
         case ("GET", "/icon.png"):
@@ -210,6 +497,8 @@ final class PhoneStudyServer {
             audio(text: request.query["text"] ?? "", recordID: request.query["id"], language: request.query["lang"] ?? "English", reply)
         case ("POST", "/api/ocr"):
             ocr(request.body, reply)
+        case ("POST", "/api/translate-image"):
+            translateImage(request.body, reply)
         case ("POST", "/api/translate"):
             translate(request.body, reply)
         case ("GET", "/api/history"):
@@ -249,6 +538,8 @@ final class PhoneStudyServer {
         let back: String
         let card: StructuredCard?
         let question: Question?
+        /// Last scheduled review in epoch milliseconds; the page orders Review All by it.
+        let seen: Double?
     }
 
     /// What the front asks, picked like the Mac session. nil means a plain Flip card.
@@ -352,8 +643,12 @@ final class PhoneStudyServer {
         return ReviewPlanner.interleave(due) { LearnCard.Encounter.split($0.sourceText).term }.map { record in
             let parts = LearnCard.Encounter.split(record.sourceText)
             return Card(id: record.id.uuidString, term: parts.term, context: parts.context, back: record.resultText, card: StructuredCard(record.resultText),
-                        question: Self.question(for: record, requested: kind))
+                        question: Self.question(for: record, requested: kind), seen: Self.seen(record))
         }
+    }
+
+    private static func seen(_ record: TranslationRecord) -> Double? {
+        record.lastReviewedAt.map { ($0.timeIntervalSince1970 * 1000).rounded() }
     }
 
     private func grade(_ body: Data, _ reply: Reply) {
@@ -430,8 +725,9 @@ final class PhoneStudyServer {
         case .all: queue = VocabDiscovery.queue(entries: entries, level: nil, progress: progress, inStore: inStore)
         }
         // ponytail: 40 per batch keeps the payload small; the phone refetches at the end.
-        let words = queue.prefix(40).map {
-            NewWords.Word(word: $0.w, level: VocabDiscovery.level(of: $0.r).label, back: $0.r, card: StructuredCard($0.r))
+        let words = queue.prefix(40).map { entry in
+            let back = VocabPack.shared.card(for: entry)
+            return NewWords.Word(word: entry.w, level: VocabDiscovery.level(of: entry).label, back: back, card: StructuredCard(back))
         }
         return NewWords(levels: levels, knownCount: progress.known.count, total: queue.count, words: Array(words))
     }
@@ -449,7 +745,7 @@ final class PhoneStudyServer {
         case "skip": progress.record(.skipped, word: payload.word)
         case "learn":
             let key = VocabPack.normalize(payload.word)
-            guard let entry = VocabPack.shared.allEntries().first(where: { VocabPack.normalize($0.w) == key }) else {
+            guard !key.isEmpty, let entry = VocabPack.shared.entry(matching: payload.word) else {
                 return reply(404, "text/plain", Data("Not in the pack".utf8))
             }
             let record = TranslationRecord(
@@ -496,9 +792,11 @@ final class PhoneStudyServer {
         passage.title ?? ReadingDialogue.parse(passage.text)?.topic ?? passage.words.joined(separator: ", ")
     }
 
-    private func passages() -> [PassageSummary] {
-        WeaveCache.entries()
-            .sorted { $0.passage.generatedAt > $1.passage.generatedAt }
+    private func passages() -> [PassageSummary] { passages(from: WeaveCache.entries()) }
+
+    private func passages(from entries: [(key: String, passage: WeavePassage)]) -> [PassageSummary] {
+        entries
+            .sorted { WeaveCache.studyOrder($0.passage, $1.passage) }
             .map { entry in
                 let passage = entry.passage
                 let count = passage.count ?? 0
@@ -583,15 +881,47 @@ final class PhoneStudyServer {
               let data = Data(base64Encoded: payload.image) else {
             return reply(400, "text/plain", Data("Bad request".utf8))
         }
-        DispatchQueue.global().async {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLanguages = ["en-US", "vi-VN"]
-            request.usesLanguageCorrection = true
-            try? VNImageRequestHandler(data: data).perform([request])
-            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        VisionOCR.recognize(data) { text in
             let out = (try? JSONEncoder().encode(Out(text: text))) ?? Data()
             DispatchQueue.main.async { reply(200, "application/json", out) }
         }
+    }
+
+    /// Body is `{"image": base64 JPEG, "target": language}`; the model reads and translates the image directly.
+    private func translateImage(_ body: Data, _ reply: @escaping Reply) {
+        struct Payload: Decodable { let image: String; let target: String }
+        guard let payload = try? JSONDecoder().decode(Payload.self, from: body),
+              let data = Data(base64Encoded: payload.image),
+              let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else {
+            return reply(400, "text/plain", Data("Bad request".utf8))
+        }
+        guard let translator = translator() else { return reply(503, "text/plain", Data("API key is not set".utf8)) }
+        _ = translator.translateImage(png, targetLang: payload.target) { result in
+            Task { @MainActor in
+                switch result {
+                case let .success(value):
+                    let target = value.targetLanguage.isEmpty ? payload.target : value.targetLanguage
+                    var stored: TranslationRecord?
+                    if !value.sourceText.isEmpty {
+                        stored = self.record(TranslatePayload(text: value.sourceText, mode: "translate", target: target, source: nil),
+                                             mode: .translate, result: value.translation, sourceLanguage: value.sourceLanguage)
+                    }
+                    self.json(ImageReply(text: value.translation, sourceLanguage: value.sourceLanguage, sourceText: value.sourceText,
+                                         target: target, id: stored?.id.uuidString, isSaved: stored?.isSaved ?? false), reply)
+                case let .failure(error):
+                    reply(502, "text/plain", Data(error.localizedDescription.utf8))
+                }
+            }
+        }
+    }
+
+    private struct ImageReply: Encodable {
+        let text: String
+        let sourceLanguage: String
+        let sourceText: String
+        let target: String
+        let id: String?
+        let isSaved: Bool
     }
 
     // MARK: - Translate

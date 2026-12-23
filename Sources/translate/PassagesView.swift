@@ -69,7 +69,9 @@ final class PassagesView: NSView, NSTableViewDataSource, NSTableViewDelegate {
         tierLabel.isHidden = tiers.isEmpty
         tierPopup.isHidden = tiers.isEmpty
         filterBar.isHidden = groups.isEmpty && tiers.isEmpty
-        let entries = activeTier == Self.allTiersTitle ? byGroup : byGroup.filter { $0.passage.tier == activeTier }
+        let filtered = activeTier == Self.allTiersTitle ? byGroup : byGroup.filter { $0.passage.tier == activeTier }
+        // Done passages sink to the bottom so pending ones stay on top.
+        let entries = filtered.filter { $0.passage.isDone != true } + filtered.filter { $0.passage.isDone == true }
         self.entries = entries
         table.reloadData()
         emptyLabel.isHidden = !entries.isEmpty
@@ -386,12 +388,13 @@ final class PassageRowCell: NSTableCellView {
         titleLabel.textColor = isDone ? .systemGreen : .labelColor
 
         let date = DateFormatter.localizedString(from: entry.passage.generatedAt, dateStyle: .medium, timeStyle: .short)
-        var parts = ["\(entry.passage.words.count) words", date]
-        if let group = entry.passage.group, !group.isEmpty { parts.insert(group, at: 0) }
         let count = entry.passage.count ?? 0
-        parts.append(count == 1 ? "Studied 1 time" : "Studied \(count) times")
-        if let tier = entry.passage.tier, !tier.isEmpty { parts.insert(tier, at: 0) }
-        subtitleLabel.stringValue = parts.joined(separator: ", ")
+        let opened = count == 0 ? "Not opened yet" : (count == 1 ? "Opened once" : "Opened \(count) times")
+        subtitleLabel.stringValue = "\(entry.passage.words.count) words, \(opened)"
+        var details = ["Source date: \(date)", opened]
+        if let group = entry.passage.group, !group.isEmpty { details.insert("Topic: \(group)", at: 0) }
+        if let tier = entry.passage.tier, !tier.isEmpty { details.insert("Tier: \(tier)", at: 0) }
+        toolTip = ([headline] + details).joined(separator: "\n")
         resetCountButton.isHidden = count == 0
 
         let doneSymbol = isDone ? "checkmark.circle.fill" : "circle"

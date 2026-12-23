@@ -135,16 +135,27 @@ struct TranslationRecord: Codable, Equatable, Identifiable, Sendable {
         self.lastReviewedAt = currentDate
         self.interval = next.interval
         self.ease = next.ease
-        let startOfToday = calendar.startOfDay(for: currentDate)
+        let startOfToday = ReviewPlanner.studyDayStart(for: currentDate, calendar: calendar)
         self.dueDate = calendar.date(byAdding: .day, value: next.interval, to: startOfToday)
             ?? currentDate.addingTimeInterval(Double(next.interval) * 86400)
+    }
+
+    func isDue(currentDate: Date = Date(), calendar: Calendar = .current) -> Bool {
+        let due: Date
+        if let dueDate {
+            due = ReviewPlanner.dueDayStart(for: dueDate, calendar: calendar)
+        } else if lastReviewedAt == nil {
+            due = ReviewPlanner.nextStudyDay(after: updatedAt, calendar: calendar)
+        } else {
+            return true
+        }
+        return due <= ReviewPlanner.studyDayStart(for: currentDate, calendar: calendar)
     }
 
     /// Saving a word means the learner just met it, so the first review belongs to tomorrow
     /// instead of the same day's Study queue.
     mutating func startFreshSchedule(currentDate: Date = Date(), calendar: Calendar = .current) {
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: currentDate))
-        self.dueDate = tomorrow ?? currentDate.addingTimeInterval(86400)
+        self.dueDate = ReviewPlanner.nextStudyDay(after: currentDate, calendar: calendar)
         self.interval = 0
         self.ease = 2.5
     }
@@ -180,8 +191,10 @@ final class TranslationHistoryStore {
     let audioDirectoryURL: URL
     let deviceID: String
     private(set) var records: [TranslationRecord] = [] {
-        didSet { learnIndexCache = nil }
+        didSet { learnIndexCache = nil; revision &+= 1 }
     }
+    /// Bumped on every change to `records` or tombstones; the phone companion pushes only then.
+    private(set) var revision = 0
     /// Learn records keyed the ways `reusableRecord` matches them, built on the first lookup after
     /// `records` changes. Chip prefetch looks up a dozen words per card, and a linear scan
     /// re-parsed every stored card for each of them.
@@ -209,7 +222,10 @@ final class TranslationHistoryStore {
         learnIndexCache = index
         return index
     }
-    private var tombstonedRecords: [TranslationRecord] = []
+    private var tombstonedRecords: [TranslationRecord] = [] {
+        didSet { revision &+= 1 }
+    }
+    var companionRecords: [TranslationRecord] { records + tombstonedRecords }
     private(set) var loadError: String?
     private(set) var writeError: String?
     private(set) var syncWarning: String?
@@ -289,6 +305,9 @@ final class TranslationHistoryStore {
     func append(_ record: TranslationRecord) throws {
         try validateForMutation(record)
         var newRecord = record
+        if newRecord.isSaved && newRecord.dueDate == nil && newRecord.lastReviewedAt == nil {
+            newRecord.startFreshSchedule()
+        }
         if newRecord.updatedAt < newRecord.timestamp {
             newRecord.updatedAt = newRecord.timestamp
         }
@@ -460,21 +479,15 @@ final class TranslationHistoryStore {
 
     /// How many saved cards come due on the day after `currentDate`.
     func dueCount(onDayAfter currentDate: Date = Date(), calendar: Calendar = .current) -> Int {
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: currentDate)) else { return 0 }
-        guard let dayAfter = calendar.date(byAdding: .day, value: 1, to: tomorrow) else { return 0 }
-        return records.filter { record in
-            guard record.isSaved, let due = record.dueDate else { return false }
-            return due >= tomorrow && due < dayAfter
+        let tomorrow = ReviewPlanner.nextStudyDay(after: currentDate, calendar: calendar)
+        return records.filter {
+            $0.isSaved && !$0.isDue(currentDate: currentDate, calendar: calendar)
+                && $0.isDue(currentDate: tomorrow, calendar: calendar)
         }.count
     }
 
     func dueReviews(currentDate: Date = Date(), calendar: Calendar = .current) -> [TranslationRecord] {
-        let endOfToday = calendar.date(bySettingHour: 23, minute: 59, second: 59, of: currentDate) ?? currentDate
-        return records.filter { record in
-            guard record.isSaved else { return false }
-            guard let due = record.dueDate else { return true } // saved without due date is due immediately
-            return due <= endOfToday
-        }
+        records.filter { $0.isSaved && $0.isDue(currentDate: currentDate, calendar: calendar) }
     }
 
     struct LearningStats: Sendable {
@@ -492,12 +505,12 @@ final class TranslationHistoryStore {
         // Streak calculation based on translation timestamp days
         var activeDays = Set<Date>()
         for record in records {
-            let dayStart = calendar.startOfDay(for: record.timestamp)
+            let dayStart = ReviewPlanner.studyDayStart(for: record.timestamp, calendar: calendar)
             activeDays.insert(dayStart)
         }
 
         var streak = 0
-        var checkDay = calendar.startOfDay(for: currentDate)
+        var checkDay = ReviewPlanner.studyDayStart(for: currentDate, calendar: calendar)
         // If not active today yet, check if active yesterday to continue streak
         if !activeDays.contains(checkDay) {
             if let yesterday = calendar.date(byAdding: .day, value: -1, to: checkDay), activeDays.contains(yesterday) {
@@ -827,6 +840,22 @@ final class TranslationHistoryStore {
         // new records still land safely in this device's month files.
         syncWarning = migrationError ?? detectedWarning
         lastLoadHadUnreadableFile = unreadableFile
+
+        // Repair saved cards created by older paths that skipped the first-review schedule.
+        if !unreadableFile && loadError == nil {
+            for index in records.indices where records[index].isSaved
+                && records[index].dueDate == nil && records[index].lastReviewedAt == nil {
+                var repaired = records[index]
+                repaired.startFreshSchedule(currentDate: repaired.updatedAt)
+                repaired.updatedAt = now
+                do {
+                    try persistRecordToMonthFile(repaired)
+                    records[index] = repaired
+                } catch {
+                    writeError = "Could not repair study schedule: \(error.localizedDescription)"
+                }
+            }
+        }
 
         // Never destroy data while any device file is unreadable: the records it holds
         // are missing from `records`, so their audio would look orphaned.

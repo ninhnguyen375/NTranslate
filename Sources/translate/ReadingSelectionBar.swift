@@ -7,6 +7,11 @@ final class ReadingSelectionBar {
     var onSpeak: ((String, Bool) -> Void)?
     var onLearn: ((String) -> Void)?
     var onTranslate: ((String) -> Void)?
+    var onQuickTranslate: ((String, @escaping @MainActor (String) -> Void) -> Void)?
+
+    private var requestGeneration = 0
+    private let resultLabel = NSTextField(wrappingLabelWithString: "")
+    private let quickButton = ReadingSelectionBar.button("bolt.horizontal.circle", "Quick Translate")
 
     private(set) var text = ""
     private var clickMonitor: Any?
@@ -33,11 +38,12 @@ final class ReadingSelectionBar {
         background.translatesAutoresizingMaskIntoConstraints = false
 
         var views: [NSView] = []
-        for (index, button) in [translateButton, learnButton, speakButton, slowButton].enumerated() {
+        for (index, button) in [quickButton, translateButton, learnButton, speakButton, slowButton].enumerated() {
             if index > 0 { views.append(Self.divider()) }
             button.target = self
             views.append(button)
         }
+        quickButton.action = #selector(quickTranslate)
         speakButton.action = #selector(speak)
         slowButton.action = #selector(speakSlow)
         translateButton.action = #selector(translateSelection)
@@ -48,18 +54,33 @@ final class ReadingSelectionBar {
         row.alignment = .centerY
         row.spacing = 8
         row.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(row)
+        resultLabel.isHidden = true
+        resultLabel.isSelectable = true
+        resultLabel.font = .systemFont(ofSize: 13)
+        resultLabel.preferredMaxLayoutWidth = 300
+        resultLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 300).isActive = true
+        let content = NSStackView(views: [row, resultLabel])
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 6
+        content.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(content)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -10),
-            row.topAnchor.constraint(equalTo: background.topAnchor, constant: 6),
-            row.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -6)
+            content.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 10),
+            content.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -10),
+            content.topAnchor.constraint(equalTo: background.topAnchor, constant: 6),
+            content.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -6)
         ])
         panel.contentView = background
     }
 
     /// Puts the bar centred just above the selection, in screen coordinates.
     func show(text: String, over rect: NSRect, in parent: NSWindow?) {
+        if self.text != text {
+            requestGeneration += 1
+            resultLabel.stringValue = ""
+            resultLabel.isHidden = true
+        }
         self.text = text
         panel.layoutIfNeeded()
         let size = panel.contentView?.fittingSize ?? .zero
@@ -112,6 +133,10 @@ final class ReadingSelectionBar {
     }
 
     func hide() {
+        requestGeneration += 1
+        text = ""
+        resultLabel.stringValue = ""
+        resultLabel.isHidden = true
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         panel.parent?.removeChildWindow(panel)
@@ -122,6 +147,27 @@ final class ReadingSelectionBar {
     /// being dropped as the label gives up focus.
     var isPointerInside: Bool {
         panel.isVisible && panel.frame.contains(NSEvent.mouseLocation)
+    }
+
+    @objc private func quickTranslate() {
+        guard !text.isEmpty, let onQuickTranslate else { return }
+        requestGeneration += 1
+        let generation = requestGeneration
+        setResult("Translating...")
+        onQuickTranslate(text) { [weak self] result in
+            guard let self, self.requestGeneration == generation else { return }
+            self.setResult(result)
+        }
+    }
+
+    private func setResult(_ value: String) {
+        resultLabel.stringValue = value
+        resultLabel.isHidden = false
+        let frame = panel.frame
+        panel.layoutIfNeeded()
+        let size = panel.contentView?.fittingSize ?? frame.size
+        panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height,
+                              width: size.width, height: size.height), display: true)
     }
 
     @objc private func speak() { onSpeak?(text, false) }

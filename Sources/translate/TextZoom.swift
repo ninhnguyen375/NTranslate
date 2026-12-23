@@ -7,11 +7,33 @@ enum TextZoom {
     /// Unscaled size of the popup body text.
     static let baseBodySize: CGFloat = 14
 
-    private static let minStep = -3
-    private static let maxStep = 8
+    static let minStep = -3
+    static let maxStep = 8
     private static let stepRatio: CGFloat = 1.1
+    /// Kept in UserDefaults, not config.json: writing config back from memory clobbers prompts edited on disk.
+    static let defaultsKey = "local.ninh.ntranslate.textZoomStep"
 
-    private(set) static var step = 0
+    private(set) static var step: Int = {
+        let stored = UserDefaults.standard.integer(forKey: defaultsKey)
+        return min(maxStep, max(minStep, stored))
+    }()
+
+    /// Posted after the level changes, so open windows (popup, Study) can relayout.
+    static let didChange = Notification.Name("local.ninh.ntranslate.textZoomDidChange")
+
+    /// Percentage label for a step, e.g. 110%.
+    static func percent(for step: Int) -> Int { Int((pow(stepRatio, CGFloat(step)) * 100).rounded()) }
+
+    /// Absolute set, used by Settings. Returns false when nothing changed.
+    @discardableResult
+    static func set(step newStep: Int) -> Bool {
+        let next = min(maxStep, max(minStep, newStep))
+        guard next != step else { return false }
+        step = next
+        UserDefaults.standard.set(next, forKey: defaultsKey)
+        NotificationCenter.default.post(name: didChange, object: nil)
+        return true
+    }
 
     static var scale: CGFloat { pow(stepRatio, CGFloat(step)) }
 
@@ -24,6 +46,7 @@ enum TextZoom {
         let next = min(maxStep, max(minStep, step + delta))
         guard next != step else { return false }
         step = next
+        UserDefaults.standard.set(next, forKey: defaultsKey)
         return true
     }
 

@@ -49,16 +49,12 @@ enum VocabDiscovery {
     }
 
     static func level(of rendered: String) -> Level {
-        guard let line = rendered.split(separator: "\n").first(where: { $0.hasPrefix("Mức dùng:") }) else {
-            return .unranked
-        }
-        // The band sits on that line either bare or prefixed: "· A1" and "· CEFR A1" both occur.
-        for part in line.split(separator: "·") {
-            for word in part.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
-                if let level = Level(rawValue: String(word)), level != .unranked { return level }
-            }
-        }
-        return .unranked
+        VocabPack.band(of: rendered).flatMap(Level.init(rawValue:)) ?? .unranked
+    }
+
+    /// Prefers the band precomputed by the SQLite index, whose listed entries carry no card.
+    static func level(of entry: VocabPackEntry) -> Level {
+        entry.level.flatMap(Level.init(rawValue:)) ?? level(of: entry.r)
     }
 
     /// Sort key for a word inside one level: alphabetical, so the queue is stable between runs.
@@ -73,7 +69,7 @@ enum VocabDiscovery {
         for entry in entries {
             let key = VocabPack.normalize(entry.w)
             guard !key.isEmpty, !progress.known.contains(key), !inStore.contains(key) else { continue }
-            let entryLevel = self.level(of: entry.r)
+            let entryLevel = self.level(of: entry)
             if let level, entryLevel != level { continue }
             if progress.skipped.contains(key) {
                 skipped.append((entry, entryLevel))
@@ -116,7 +112,7 @@ enum VocabDiscovery {
         for entry in entries {
             let key = VocabPack.normalize(entry.w)
             guard !key.isEmpty, !progress.known.contains(key), !inStore.contains(key) else { continue }
-            counts[level(of: entry.r), default: 0] += 1
+            counts[level(of: entry), default: 0] += 1
         }
         return counts
     }

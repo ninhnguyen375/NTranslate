@@ -132,6 +132,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private let speechFallbackModelField = NSTextField()
     private let historyDirectoryField = NSTextField()
     private let densityPopup = NSPopUpButton()
+    private let textZoomPopup = NSPopUpButton()
     private let widthField = NSTextField()
     private let heightField = NSTextField()
     private let autoCopyCheckbox = NSButton(
@@ -340,6 +341,20 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         densityPopup.removeAllItems()
         densityPopup.addItems(withTitles: ["Normal", "Compact"])
 
+        textZoomPopup.removeAllItems()
+        for step in TextZoom.minStep...TextZoom.maxStep {
+            textZoomPopup.addItem(withTitle: step == 0 ? "100% (Default)" : "\(TextZoom.percent(for: step))%")
+            textZoomPopup.lastItem?.tag = step
+        }
+        let zoomHint = wrappingHint("Body text size in the popup and Study. Cmd+Plus / Cmd+Minus also change it.")
+        let zoomRow = NSStackView(views: [textZoomPopup, zoomHint])
+        zoomRow.orientation = .vertical
+        zoomRow.alignment = .leading
+        zoomRow.spacing = 4
+        zoomRow.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        textZoomPopup.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        zoomHint.widthAnchor.constraint(equalTo: zoomRow.widthAnchor).isActive = true
+
         let dimensions = NSStackView(views: [widthField, NSTextField(labelWithString: "×"), heightField])
         dimensions.orientation = .horizontal
         dimensions.spacing = 8
@@ -359,6 +374,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             ("Theme", themePopup),
             ("Panel Width × Height", dimensions),
             ("Density", densityRow),
+            ("Text Size", zoomRow),
             ("Copy", autoCopyCheckbox),
             ("Paste", simulateCopyCheckbox),
         ])
@@ -780,6 +796,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         speechFallbackModelField.stringValue = config.speechFallbackModel
         historyDirectoryField.stringValue = config.historyDirectory ?? ""
         densityPopup.selectItem(at: config.ui.density == "compact" ? 1 : 0)
+        textZoomPopup.selectItem(withTag: TextZoom.step)
         widthField.doubleValue = config.ui.width
         heightField.doubleValue = config.ui.height
         autoCopyCheckbox.state = config.ui.autoCopy ? .on : .off
@@ -955,6 +972,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         do {
             let config = try collectConfig()
             try onSave(config, apiKeyField.stringValue, speechAPIKeyField.stringValue)
+            if let zoom = textZoomPopup.selectedItem?.tag { TextZoom.set(step: zoom) }
             originalConfig = config
             originalAPIKey = apiKeyField.stringValue
             originalSpeechAPIKey = speechAPIKeyField.stringValue

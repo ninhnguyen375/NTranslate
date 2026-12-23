@@ -2,7 +2,7 @@
 import AppKit
 
 extension PopoverController {
-    func setResultText(_ value: String, style: PopoverFeedback.ResultStyle? = nil) {
+    func setResultText(_ value: String, style: PopoverFeedback.ResultStyle? = nil, streaming: Bool = false) {
         let resolved = style ?? PopoverFeedback.resultStyle(for: value)
         lastResultStyle = resolved
         lastResultRaw = value
@@ -11,7 +11,8 @@ extension PopoverController {
         case .normal:
             color = Palette.bodyText
         case .loading:
-            color = Palette.loadingText
+            // Streamed model output reads at full contrast; only placeholders stay dimmed.
+            color = streaming ? Palette.bodyText : Palette.loadingText
         case .error:
             color = .systemRed
         }
@@ -24,7 +25,7 @@ extension PopoverController {
         let textViewHidden = resolved == .loading && showCard && isShowingStructuredLearnCard
         if !textViewHidden {
             // Placeholder/error strings are literal; only real model output gets markdown.
-            let display: NSAttributedString = resolved == .normal
+            let display: NSAttributedString = resolved == .normal || streaming
                 ? .markdownDisplay(textToDisplay, font: font, color: color)
                 : .plainDisplay(textToDisplay, font: font, color: color)
             textView.textStorage?.setAttributedString(display)
@@ -259,7 +260,7 @@ extension PopoverController {
             switch scope {
             case .main:
                 guard generation == self.requestGeneration, self.isRequestInFlight else { return }
-                self.setResultText(self.lastStreamedMain, style: .loading)
+                self.setResultText(self.lastStreamedMain, style: .loading, streaming: true)
             case .sub:
                 guard generation == self.subGeneration, let section = self.subSection, section.requestInFlight else { return }
                 self.setSubResultText(section, self.lastStreamedSub, streaming: true)
@@ -400,6 +401,11 @@ extension PopoverController {
     /// Cmd+Plus / Cmd+Minus / Cmd+0 on the popup. Only the source and translation body text moves.
     func applyTextZoom(_ delta: Int) {
         guard TextZoom.nudge(delta) else { return }
+        refreshTextZoom()
+    }
+
+    /// Re-applies the current zoom level to every body text view in the popup.
+    func refreshTextZoom() {
         TextZoom.apply(to: inputTextView)
         TextZoom.apply(to: textView)
         if let section = subSection {

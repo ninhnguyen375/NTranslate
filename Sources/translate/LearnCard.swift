@@ -536,12 +536,19 @@ struct ConfusableDrillItem: Equatable, Sendable {
                     sentence: hit.blanked,
                     correct: hit.form,
                     distractor: distractor,
-                    explanation: confusable.difference
+                    explanation: explanation(other: confusable.other, difference: confusable.difference)
                 ))
                 break
             }
         }
         return items
+    }
+
+    /// The card line reads "fragile: thường chỉ...", and parsing splits the word off. Without it
+    /// the note starts mid-sentence, so put it back unless the note already names the word.
+    static func explanation(other: String, difference: String) -> String {
+        guard difference.range(of: other, options: .caseInsensitive) == nil else { return difference }
+        return "\(other): \(difference)"
     }
 
     /// English sentences rarely use the dictionary form of the headword: a card for "amplifiers"

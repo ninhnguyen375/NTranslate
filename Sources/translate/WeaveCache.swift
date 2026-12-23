@@ -121,7 +121,16 @@ enum WeaveCache {
                 guard let passage = try? JSONDecoder().decode(WeavePassage.self, from: Data(contentsOf: url)) else { return nil }
                 return (url.deletingPathExtension().lastPathComponent, passage)
             }
-            .sorted { $0.passage.generatedAt > $1.passage.generatedAt }
+            .sorted { studyOrder($0.passage, $1.passage) }
+    }
+
+    /// Imported lessons (with a group) follow their study path: `generatedAt` ascending is the
+    /// business order the lesson generator assigns. Generated passages have no such order, so
+    /// they stay newest first and sit above the lessons.
+    nonisolated static func studyOrder(_ a: WeavePassage, _ b: WeavePassage) -> Bool {
+        let aLesson = !(a.group ?? "").isEmpty, bLesson = !(b.group ?? "").isEmpty
+        if aLesson != bLesson { return bLesson }
+        return aLesson ? a.generatedAt < b.generatedAt : a.generatedAt > b.generatedAt
     }
 
     static func delete(key: String) {

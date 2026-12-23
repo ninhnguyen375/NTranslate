@@ -54,15 +54,13 @@ struct DeckStats: Equatable, Sendable {
         return record.interval >= masteredInterval ? .mastered : .learning
     }
 
-    /// Same rule `TranslationHistoryStore.dueReviews()` uses: no due date means due now.
+    /// Shared with the Study queue, including the 03:00 boundary and legacy saved cards.
     static func isDue(
         _ record: TranslationRecord,
         currentDate: Date = Date(),
         calendar: Calendar = .current
     ) -> Bool {
-        guard let due = record.dueDate else { return true }
-        let endOfToday = calendar.date(bySettingHour: 23, minute: 59, second: 59, of: currentDate) ?? currentDate
-        return due <= endOfToday
+        record.isDue(currentDate: currentDate, calendar: calendar)
     }
 
     static func compute(
@@ -78,14 +76,12 @@ struct DeckStats: Equatable, Sendable {
             stats.counts[bucket, default: 0] += 1
             if isDue(record, currentDate: currentDate, calendar: calendar) { stats.dueToday += 1 }
         }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: currentDate)),
-           let dayAfter = calendar.date(byAdding: .day, value: 1, to: tomorrow) {
-            stats.dueTomorrow = saved.filter { record in
-                guard let due = record.dueDate else { return false }
-                return due >= tomorrow && due < dayAfter
-            }.count
-        }
-        let reviewDays = Set(saved.compactMap { $0.lastReviewedAt }.map { calendar.startOfDay(for: $0) })
+        let tomorrow = ReviewPlanner.nextStudyDay(after: currentDate, calendar: calendar)
+        stats.dueTomorrow = saved.filter {
+            !isDue($0, currentDate: currentDate, calendar: calendar)
+                && isDue($0, currentDate: tomorrow, calendar: calendar)
+        }.count
+        let reviewDays = Set(saved.compactMap { $0.lastReviewedAt }.map { ReviewPlanner.studyDayStart(for: $0, calendar: calendar) })
         stats.dayStreak = streak(reviewDays: reviewDays, currentDate: currentDate, calendar: calendar)
         stats.last7Days = last7Days(
             reviewDates: saved.compactMap { $0.lastReviewedAt },
@@ -98,7 +94,7 @@ struct DeckStats: Equatable, Sendable {
     /// Counts studied days back from today. A day that has not been studied yet does not break
     /// the streak, and up to two missed days in a row are forgiven; the third one ends it.
     static func streak(reviewDays: Set<Date>, currentDate: Date, calendar: Calendar) -> Int {
-        var day = calendar.startOfDay(for: currentDate)
+        var day = ReviewPlanner.studyDayStart(for: currentDate, calendar: calendar)
         if !reviewDays.contains(day) {
             guard let yesterday = calendar.date(byAdding: .day, value: -1, to: day) else { return 0 }
             day = yesterday
@@ -121,7 +117,7 @@ struct DeckStats: Equatable, Sendable {
     /// Only the most recent review of a card is stored, so a day's number is "cards whose last
     /// review landed that day", not every answer given that day.
     static func last7Days(reviewDates: [Date], currentDate: Date, calendar: Calendar) -> [Int] {
-        let today = calendar.startOfDay(for: currentDate)
+        let today = ReviewPlanner.studyDayStart(for: currentDate, calendar: calendar)
         var days: [Date] = []
         for offset in stride(from: -6, through: 0, by: 1) {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
@@ -129,7 +125,7 @@ struct DeckStats: Equatable, Sendable {
         }
         var buckets = [Date: Int]()
         for date in reviewDates {
-            buckets[calendar.startOfDay(for: date), default: 0] += 1
+            buckets[ReviewPlanner.studyDayStart(for: date, calendar: calendar), default: 0] += 1
         }
         return days.map { buckets[$0] ?? 0 }
     }

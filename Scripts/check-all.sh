@@ -34,6 +34,7 @@ checks=(
   "square-tool-button|$S/SquareToolButton.swift"
   "bubble-width|$S/ReadingBubbleWidth.swift"
   "reading-dialogue|$S/ReadingDialogue.swift"
+  "reading-quick-translate|$S/SpeechPlaybackState.swift $S/ReadingSelectionBar.swift"
   "reading-scroll|"
   "reading-word-click|"
   "review-answer-translation|$S/LearnCard.swift"
@@ -54,10 +55,14 @@ checks=(
   "learn-cache-key|$S/TranslationHistoryStore.swift $S/ReviewPlanner.swift $S/LearnCard.swift"
   "session-regrade|$S/TranslationHistoryStore.swift $S/ReviewPlanner.swift $S/LearnCard.swift"
   "history-write-queue|$S/TranslationHistoryStore.swift $S/ReviewPlanner.swift $S/LearnCard.swift"
+  "study-day|$S/TranslationHistoryStore.swift $S/ReviewPlanner.swift $S/LearnCard.swift $S/DeckStats.swift"
   "deck-stats|$S/TranslationHistoryStore.swift $S/ReviewPlanner.swift $S/LearnCard.swift $S/DeckStats.swift"
   "learn-card-display|$S/LearnCard.swift $S/TextZoom.swift $S/VocabPack.swift $S/WeaveCache.swift $S/VocabDiscovery.swift $S/LearnBadgeView.swift $S/LayerAppearance.swift $S/SquareToolButton.swift $S/ReviewControls.swift $S/LearnStructuredCardView.swift $S/LearnRelatedImage.swift"
   "study-window-size|$S/TranslationHistoryStore.swift $S/ReviewPlanner.swift $S/LearnCard.swift $S/DeckStats.swift $S/Plural.swift $S/LayerAppearance.swift $S/SquareToolButton.swift $S/ReviewControls.swift $S/ReviewHomeView.swift"
   "phone-study-page|$S/PhoneStudyPage.swift"
+  "phone-companion|$S/PhoneStudyPage.swift $S/PhoneStudyWorker.swift"
+  "companion-date-coding|$S/CompanionDateCoding.swift"
+  "companion-delta|$S/CompanionDelta.swift"
   "double-click-selection|"
 )
 
@@ -91,6 +96,9 @@ for entry in "${checks[@]}"; do
 done
 
 echo
+if [ -z "$filter" ] || [[ "phone-companion" == *"$filter"* ]]; then
+  if node Companion/check.mjs; then pass=$((pass + 1)); else fail=$((fail + 1)); failed+=("companion-node"); fi
+fi
 echo "$pass passed, $fail failed"
 if [ "$fail" -gt 0 ]; then
   echo "failed: ${failed[*]}"

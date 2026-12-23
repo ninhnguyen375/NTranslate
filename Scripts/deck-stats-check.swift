@@ -117,24 +117,24 @@ struct DeckStatsCheck {
         expect(stats.dueTomorrow == 1, "one card due tomorrow, got \(stats.dueTomorrow)")
 
         // Streak: nothing today yet, three days back to back before it.
-        let quietToday = Set([day(-1), day(-2), day(-3)].map { calendar.startOfDay(for: $0) })
+        let quietToday = Set([day(-1), day(-2), day(-3)].map { ReviewPlanner.studyDayStart(for: $0, calendar: calendar) })
         expect(
             DeckStats.streak(reviewDays: quietToday, currentDate: now, calendar: calendar) == 3,
             "a day not studied yet must not break the streak"
         )
-        let studiedToday = quietToday.union([calendar.startOfDay(for: now)])
+        let studiedToday = quietToday.union([ReviewPlanner.studyDayStart(for: now, calendar: calendar)])
         expect(
             DeckStats.streak(reviewDays: studiedToday, currentDate: now, calendar: calendar) == 4,
             "studying today must extend the streak"
         )
         // Two missed days in a row are forgiven.
-        let gap = Set([day(-3), day(-4), day(-7)].map { calendar.startOfDay(for: $0) })
+        let gap = Set([day(-3), day(-4), day(-7)].map { ReviewPlanner.studyDayStart(for: $0, calendar: calendar) })
         expect(
             DeckStats.streak(reviewDays: gap, currentDate: now, calendar: calendar) == 3,
             "up to two missed days in a row must keep the streak"
         )
         // A third missed day in a row ends it.
-        let lost = Set([day(-4), day(-5)].map { calendar.startOfDay(for: $0) })
+        let lost = Set([day(-4), day(-5)].map { ReviewPlanner.studyDayStart(for: $0, calendar: calendar) })
         expect(
             DeckStats.streak(reviewDays: lost, currentDate: now, calendar: calendar) == 0,
             "three missed days in a row must end the streak"

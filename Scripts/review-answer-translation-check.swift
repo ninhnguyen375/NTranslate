@@ -12,6 +12,8 @@ struct ReviewAnswerTranslationCheck {
         let drills = ConfusableDrillItem.build(from: [card])
         assert(drills.count == 1)
         assert(drills[0].correct != drills[0].distractor)
+        assert(ConfusableDrillItem.explanation(other: "fragile", difference: "thường chỉ đồ vật") == "fragile: thường chỉ đồ vật")
+        assert(drills[0].explanation.hasPrefix("A sales rep"))
         let source = try String(contentsOfFile: "Sources/translate/ReviewWindowController.swift", encoding: .utf8)
         assert(source.contains("showResultTranslation()"))
         assert(source.contains("self.resultSentence == sentence"))

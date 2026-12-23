@@ -8,6 +8,8 @@ struct VocabPackCheck {
     static func main() {
         checkNormalization()
         checkIndexBuild()
+        checkBand()
+        checkSQLiteIndex()
         checkLanguageGate()
         checkWordListParsing()
         checkResumeSkipsFinishedWords()
@@ -47,6 +49,66 @@ struct VocabPackCheck {
         let decoded = try! VocabPack.decode(data)
         assert(decoded.entries.count == 4)
         assert(decoded.targetLanguage == "Vietnamese")
+    }
+
+    static func checkBand() {
+        assert(VocabPack.band(of: "abandon\nMức dùng: phổ biến · B1") == "b1")
+        assert(VocabPack.band(of: "x\nMức dùng: trang trọng · CEFR C2 · văn viết") == "c2")
+        assert(VocabPack.band(of: "no band line") == nil)
+        assert(VocabPack.band(of: "Mức dùng: unranked") == nil)
+    }
+
+    /// The SQLite index must answer exactly like the old in-memory index, rebuild when the pack
+    /// file changes, and skip a corrupt pack for the next one.
+    static func checkSQLiteIndex() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vocab-pack-check-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pack = dir.appendingPathComponent("pack.json")
+        let broken = dir.appendingPathComponent("broken.json")
+        let db = dir.appendingPathComponent("cache/pack.sqlite")
+        func write(_ entries: [VocabPackEntry], to url: URL) {
+            let file = VocabPackFile(sourceLanguage: "English", targetLanguage: "Vietnamese", model: nil, generatedAt: nil, entries: entries)
+            try! JSONEncoder().encode(file).write(to: url)
+        }
+        write([
+            VocabPackEntry(w: "Abandon", r: "card A\nMức dùng: x · A2"),
+            VocabPackEntry(w: "abandon", r: "card B\nMức dùng: x · B2"),
+            VocabPackEntry(w: "empty", r: ""),
+            VocabPackEntry(w: "  ", r: "card C"),
+            VocabPackEntry(w: "Phở \"bò\"", r: "card D"),
+        ], to: pack)
+        try! Data("{not json".utf8).write(to: broken)
+
+        guard let index = VocabPackDatabase.open(packURLs: [broken, pack], at: db) else { fatalError("index did not open") }
+        assert(index.sourceLanguage == "English" && index.targetLanguage == "Vietnamese")
+        assert(index.card(forKey: "abandon") == "card B\nMức dùng: x · B2", "later entry wins for the same key")
+        assert(index.card(forKey: "empty") == nil, "an entry with no card is dropped")
+        assert(index.card(forKey: "") == nil, "a blank headword never answers")
+        assert(index.card(forKey: VocabPack.normalize("phở \"BÒ\"")) == "card D", "unicode and quotes survive the import")
+        assert(index.hasCards)
+        let words = index.words()
+        assert(words.map(\.w) == ["Abandon", "abandon", "empty", "  ", "Phở \"bò\""], "pack order is kept")
+        assert(words.allSatisfy { $0.r.isEmpty }, "listing leaves cards out")
+        assert(words[0].level == "a2" && words[1].level == "b2" && words[4].level == "unranked")
+        assert(index.card(seq: words[0].seq!) == "card A\nMức dùng: x · A2")
+        assert(index.entry(forKey: "abandon")?.r == "card A\nMức dùng: x · A2", "entry lookup returns the first match")
+        var streamed = 0
+        index.forEachEntry { _ in streamed += 1 }
+        assert(streamed == 5)
+
+        // Same file: reused, not rebuilt. Changed file: rebuilt.
+        let built = try! FileManager.default.attributesOfItem(atPath: db.path)[.modificationDate] as! Date
+        Thread.sleep(forTimeInterval: 1.1)
+        _ = VocabPackDatabase.open(packURLs: [broken, pack], at: db)
+        assert(try! FileManager.default.attributesOfItem(atPath: db.path)[.modificationDate] as! Date == built, "unchanged pack reuses the index")
+        write([VocabPackEntry(w: "new", r: "card N")], to: pack)
+        let rebuilt = VocabPackDatabase.open(packURLs: [broken, pack], at: db)!
+        assert(rebuilt.card(forKey: "new") == "card N" && rebuilt.card(forKey: "abandon") == nil, "changed pack rebuilds the index")
+
+        // No usable pack: an empty index, not a crash.
+        let empty = VocabPackDatabase.open(packURLs: [broken, dir.appendingPathComponent("missing.json")], at: dir.appendingPathComponent("empty.sqlite"))!
+        assert(!empty.hasCards && empty.words().isEmpty)
     }
 
     static func checkLanguageGate() {

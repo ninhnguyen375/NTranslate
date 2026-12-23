@@ -343,6 +343,10 @@ final class PopoverController: NSObject, NSApplicationDelegate, NSTextViewDelega
         field.cell = VerticallyCenteredTextFieldCell(textCell: "")
         self.qaInputField = field
         super.init()
+        // Settings sets the zoom level directly; the popup picks it up live.
+        NotificationCenter.default.addObserver(forName: TextZoom.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshTextZoom() }
+        }
     }
 
     /// Pushes the stored density into `ChromeLayout` — the only writer of that value.
@@ -351,11 +355,21 @@ final class PopoverController: NSObject, NSApplicationDelegate, NSTextViewDelega
     }
 
     func makeHistoryWindowController() -> HistoryWindowController {
-        HistoryWindowController(store: historyStore) { [weak self] record in
+        let controller = HistoryWindowController(store: historyStore) { [weak self] record in
             guard let self else { return }
             self.openTranslatePanelShowingSetupStatus()
             self.openHistoryRecord(record)
         }
+        controller.onWindowClosed = { [weak self, weak controller] in
+            // Release the closed window and its table; `historyWindowController` rebuilds it.
+            DispatchQueue.main.async {
+                guard let self, let controller, self._historyWindowController === controller,
+                      controller.window?.isVisible != true else { return }
+                self._historyWindowController = nil
+                DispatchQueue.main.async { MemoryRelief.release() }
+            }
+        }
+        return controller
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -20,6 +20,9 @@ final class ReadingChatView: NSStackView {
     var onLearn: ((String) -> Void)?
     /// Called with the line to open in the translate panel's Translate mode.
     var onTranslate: ((String) -> Void)?
+    var onQuickTranslate: ((String, @escaping @MainActor (String) -> Void) -> Void)? {
+        didSet { selectionBar.onQuickTranslate = onQuickTranslate }
+    }
     /// Called right before the microphone opens, so playback does not bleed into the recording.
     var onWillRecord: (() -> Void)?
     /// Scores a recorded WAV of the line; the completion runs on main.
@@ -87,6 +90,21 @@ final class ReadingChatView: NSStackView {
             bubble.layer?.add(animation, forKey: "activeLine")
         }
         return bubble.source
+    }
+
+    /// During Auto Play a click on a line (not on its buttons) carries playback on from that line.
+    @objc private func bubbleClicked(_ recognizer: NSClickGestureRecognizer) {
+        guard autoPlayIndex != nil,
+              let bubble = recognizer.view as? BubbleView,
+              let index = bubbles.firstIndex(where: { $0 === bubble }) else { return }
+        var hit = bubble.hitTest(recognizer.location(in: bubble.superview))
+        while let view = hit, view !== bubble {
+            if view is NSButton { return }
+            hit = view.superview
+        }
+        isAutoPlayPaused = false
+        autoPlayButton.title = "Pause"
+        onSpeak?(selectAutoPlayLine(index), false)
     }
 
     @objc private func toggleAutoPlay() {
@@ -166,17 +184,23 @@ final class ReadingChatView: NSStackView {
         bubbles = []
         for turn in dialogue.turns {
             let bubble = BubbleView(turn: turn, words: words)
+            let spoken = bubble.source
             bubble.onSpeak = { [weak self] isSlow in
                 self?.stopAutoPlay()
-                self?.onSpeak?(turn.source, isSlow)
+                self?.onSpeak?(spoken, isSlow)
             }
             bubble.onWord = { [weak self] word in self?.onWord?(word) }
-            bubble.onLearn = { [weak self] in self?.onLearn?(turn.source) }
+            bubble.onLearn = { [weak self] in self?.onLearn?(spoken) }
             bubble.onReplay = { [weak self] url in self?.playRecording(url) }
             bubble.onRecord = { [weak self, weak bubble] in
                 guard let bubble else { return }
                 self?.toggleRecording(bubble)
             }
+            let click = NSClickGestureRecognizer(target: self, action: #selector(bubbleClicked(_:)))
+            // The default holds mouseDown until the click fails, so a plain click never reached the
+            // underlined word inside; only a drag (which fails the click) got through.
+            click.delaysPrimaryMouseButtonEvents = false
+            bubble.addGestureRecognizer(click)
             bubbles.append(bubble)
 
             // A spacer opposite the bubble is what pushes each speaker to their own side.
@@ -201,7 +225,7 @@ final class ReadingChatView: NSStackView {
     override func layout() {
         super.layout()
         guard bounds.width > 0 else { return }
-        let cap = min(bounds.width * 0.74, Self.readableColumn * Self.characterWidth)
+        let cap = min(bounds.width * 0.86, Self.readableColumn * Self.characterWidth)
         for bubble in bubbles {
             let width = ceil(bubble.preferredWidth(cap: cap))
             if abs(bubble.widthConstraint.constant - width) > 0.5 {
@@ -211,7 +235,7 @@ final class ReadingChatView: NSStackView {
     }
 
     /// Past roughly this many characters a line is tiring to read, however wide the window gets.
-    private static let readableColumn: CGFloat = 54
+    private static let readableColumn: CGFloat = 72
     private static var characterWidth: CGFloat {
         let font = NSFont.systemFont(ofSize: TextZoom.size(sourceSize), weight: .regular)
         return NSAttributedString(string: "0", attributes: [.font: font]).size().width
@@ -321,7 +345,9 @@ final class ReadingChatView: NSStackView {
 
         init(turn: ReadingDialogue.Turn, words: [String]) {
             isFirstSpeaker = turn.isFirstSpeaker
-            source = turn.source
+            let plainSource = ReadingHighlight.inlineCode(turn.source)
+            let plainTranslation = ReadingHighlight.inlineCode(turn.translation)
+            source = plainSource.text
             bothButton = Self.smallButton(title: "")
             speakButton = Self.smallButton(title: "")
             slowButton = Self.smallButton(title: "")
@@ -335,19 +361,31 @@ final class ReadingChatView: NSStackView {
             layer?.borderWidth = 1
             updateLayerColors()
 
-            sourceLabel.attributedStringValue = ReadingHighlight.attributed(
-                turn.source,
-                words: words,
-                font: .systemFont(ofSize: TextZoom.size(ReadingChatView.sourceSize), weight: .regular),
-                color: .labelColor,
-                linked: true
+            sourceLabel.attributedStringValue = ReadingHighlight.applyCodeFont(
+                plainSource.spans,
+                to: ReadingHighlight.attributed(
+                    source,
+                    words: words,
+                    font: .systemFont(ofSize: TextZoom.size(ReadingChatView.sourceSize), weight: .regular),
+                    color: .labelColor,
+                    linked: true
+                ),
+                size: TextZoom.size(ReadingChatView.sourceSize)
             )
             baseSource = sourceLabel.attributedStringValue
             sourceLabel.allowsEditingTextAttributes = true
             sourceLabel.isSelectable = true
-            translationLabel.stringValue = turn.translation
-            translationLabel.font = .systemFont(ofSize: TextZoom.size(ReadingChatView.translationSize), weight: .regular)
-            translationLabel.textColor = .labelColor
+            let translationSize = TextZoom.size(ReadingChatView.translationSize)
+            translationLabel.attributedStringValue = ReadingHighlight.applyCodeFont(
+                plainTranslation.spans,
+                to: NSAttributedString(string: plainTranslation.text, attributes: [
+                    .font: NSFont.systemFont(ofSize: translationSize, weight: .regular),
+                    .foregroundColor: NSColor.labelColor
+                ]),
+                size: translationSize
+            )
+            // Without this the field editor redraws the text in its default font on click.
+            translationLabel.allowsEditingTextAttributes = true
             translationLabel.isSelectable = true
 
             bothButton.target = self
@@ -676,6 +714,14 @@ final class ReadingChatView: NSStackView {
                 return
             }
             super.mouseDown(with: event)
+        }
+
+        /// Once the label has been clicked, the shared field editor sits on top and swallows clicks,
+        /// so a click on an underlined word is claimed here before it reaches the editor.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let local = convert(point, from: superview)
+            if isSelectable, bounds.contains(local), word(at: local) != nil { return self }
+            return super.hitTest(point)
         }
 
         override func resetCursorRects() {

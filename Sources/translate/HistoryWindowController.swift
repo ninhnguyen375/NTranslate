@@ -649,8 +649,11 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         audioPlayer = nil
     }
 
+    var onWindowClosed: (() -> Void)?
+
     func windowWillClose(_ notification: Notification) {
         stopAudioPlayback()
+        onWindowClosed?()
     }
 
     private func presentAudioError(_ message: String) {

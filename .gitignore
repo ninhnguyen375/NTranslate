@@ -22,3 +22,8 @@ Scripts/__pycache__/
 /NTranslate.app/Contents/Resources/
 /NTranslate.iconset/
 /NTranslate.icns
+/Companion/settings.json
+/Companion/data/
+
+# Demo videos (large binaries, kept local only)
+/docs/demo/

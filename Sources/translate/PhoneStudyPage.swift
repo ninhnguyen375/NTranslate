@@ -29,6 +29,12 @@ enum PhoneStudyPage {
 html, body { overflow-x:clip; touch-action:pan-x pan-y; }
 /* iOS Safari ignores user-scalable=no; pan-only touch-action blocks pinch and double-tap zoom. */
 body { margin:0; background:var(--bg); color:var(--text); font:17px/1.47 -apple-system, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+#portrait-guard { display:none; }
+@media (orientation:landscape) and (hover:none) and (pointer:coarse) {
+  body { overflow:hidden; }
+  body > :not(#portrait-guard) { visibility:hidden !important; }
+  #portrait-guard { position:fixed; inset:0; z-index:9999; display:flex; align-items:center; justify-content:center; padding:32px; background:var(--bg); color:var(--text); text-align:center; font-weight:600; }
+}
 header { position:fixed; top:0; left:0; right:0; z-index:2; background:linear-gradient(var(--bg) 0 env(safe-area-inset-top), var(--blur) 0); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px); padding:calc(14px + env(safe-area-inset-top)) 16px 10px; display:flex; align-items:center; gap:8px; }
 header h1 { transition:font-size .2s; font-size:28px; font-weight:700; letter-spacing:-.02em; margin:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 header .icon + h1, header.compact h1 { font-size:19px; letter-spacing:0; }
@@ -37,10 +43,6 @@ header .icon + h1, header.compact h1 { font-size:19px; letter-spacing:0; }
 main { padding:4px 16px 0; max-width:640px; margin:0 auto; }
 button { font:inherit; border:0; border-radius:12px; padding:13px 14px; background:var(--card); color:var(--text); cursor:pointer; transition:transform .18s cubic-bezier(.34,1.56,.64,1), opacity .15s, background-color .2s, color .2s, box-shadow .2s; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 button:active { transform:scale(.93); opacity:.85; }
-@keyframes pop { from { opacity:0; transform:scale(.85) translateY(10px); } }
-.dock button, .grades button, .sbar button, .card .icon.round { animation:pop .38s cubic-bezier(.34,1.56,.64,1) backwards; }
-.dock button:nth-child(2), .grades button:nth-child(2), .sbar button:nth-child(2) { animation-delay:.06s; }
-.dock button:nth-child(3), .grades button:nth-child(3) { animation-delay:.12s; }
 nav button svg { transition:transform .25s cubic-bezier(.34,1.56,.64,1); }
 nav button.on svg { transform:scale(1.15) translateY(-1px); }
 nav button:active svg { transform:scale(.82); }
@@ -55,6 +57,16 @@ button svg { width:18px; height:18px; flex:none; }
 .icon { background:none; padding:6px 8px; color:var(--accent); font-size:17px; }
 .icon.round { background:var(--accent-soft); border-radius:999px; width:40px; height:40px; padding:0; vertical-align:middle; }
 .muted { color:var(--muted); font-size:14px; }
+.loading-card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin:12px 0; }
+.loading-head { display:flex; align-items:center; gap:12px; }
+.loading-head strong { display:block; font-size:16px; }
+.spinner { width:22px; height:22px; flex:none; border:3px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:loading-spin .8s linear infinite; }
+@keyframes loading-spin { to { transform:rotate(360deg); } }
+.skeleton { height:12px; background:var(--line); border-radius:6px; margin-top:16px; }
+.skeleton:last-child { width:65%; }
+.audio-status { margin:12px 0; padding:14px; background:var(--card); border:1px solid var(--line); border-radius:14px; }
+.audio-status progress { display:block; width:100%; height:8px; accent-color:var(--accent); margin:10px 0; }
+.audio-status button { margin-top:8px; padding:8px 12px; color:var(--accent); background:var(--accent-soft); }
 .card { background:var(--card); border-radius:20px; padding:24px 18px; margin:8px 0 12px; box-shadow:var(--shadow); }
 .term { font-size:32px; font-weight:700; letter-spacing:-.02em; text-align:center; display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; }
 .context { color:var(--muted); font-size:15px; margin-top:14px; max-height:6.5em; overflow:auto; text-align:center; font-style:italic; }
@@ -62,15 +74,18 @@ button svg { width:18px; height:18px; flex:none; }
 @keyframes fade { from { opacity:0; transform:translateY(4px); } }
 .progress { height:4px; background:var(--line); border-radius:2px; overflow:hidden; margin:2px 0 10px; }
 .progress div { height:100%; background:var(--accent); transition:width .3s; }
-.dock { position:fixed; left:0; right:0; z-index:2; bottom:max(calc(max(8px, env(safe-area-inset-bottom) - 12px) + 84px), var(--kb, 0px)); padding:10px 16px; display:flex; flex-direction:column; gap:8px; background:var(--blur); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); }
+.dock { position:fixed; left:0; right:0; z-index:2; bottom:max(calc(max(8px, env(safe-area-inset-bottom) - 12px) + var(--nav-clearance, 84px)), var(--kb, 0px)); padding:10px 16px; display:flex; flex-direction:column; gap:8px; background:var(--blur); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); }
 .dock .row { margin:0; }
+.dock .row select.rate { width:auto; flex:0 0 auto; margin:0; padding:11px 30px 11px 12px; }
+.dock .row .icon.stopAll { flex:0 0 auto; width:48px; padding:0; border-radius:12px; background:var(--card); box-shadow:var(--shadow); }
+.dock .row > button:not(.stopAll) { min-width:0; white-space:nowrap; }
 .dock button { width:100%; }
 .tap-hint { text-align:center; margin-top:14px; }
 .toast { position:fixed; left:50%; transform:translateX(-50%); z-index:7; display:flex; align-items:center; gap:10px; padding:6px 6px 6px 16px; border-radius:14px; background:var(--text); color:var(--bg); font-size:15px; box-shadow:0 6px 20px rgba(0,0,0,.25); width:max-content; max-width:calc(100% - 32px); }
 .toast button { background:none; color:var(--accent); font-weight:600; min-height:40px; padding:8px 12px; }
 .toast button:empty { display:none; }
 #kbProxy { position:fixed; top:0; left:0; width:1px; height:1px; opacity:0; font-size:16px; border:0; padding:0; }
-.grades { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; position:fixed; left:0; right:0; bottom:calc(max(8px, env(safe-area-inset-bottom) - 12px) + 84px); padding:10px 16px; background:var(--blur); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); }
+.grades { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; position:fixed; left:0; right:0; bottom:calc(max(8px, env(safe-area-inset-bottom) - 12px) + var(--nav-clearance, 84px)); padding:10px 16px; background:var(--blur); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); }
 .grades button { color:#fff; font-weight:600; padding:15px 8px; border-radius:14px; }
 .reveal, .primary { width:100%; background:var(--accent); color:#fff; font-weight:600; }
 .done-state { text-align:center; padding:40px 18px; }
@@ -126,7 +141,7 @@ textarea:focus { box-shadow:0 0 0 3px var(--accent-soft); }
 .ipa { font:14px ui-monospace, Menlo, monospace; color:var(--muted); }
 .spbar { position:sticky; bottom:0; display:flex; flex-direction:column; align-items:flex-start; gap:12px; padding:10px 0; pointer-events:none; }
 .spbar button, .sbar button { pointer-events:auto; }
-.spbar button.icon { width:51px; height:51px; padding:0; border-radius:999px; background:color-mix(in srgb, var(--card) 85%, transparent); color:var(--accent); border:1.5px solid color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow:0 4px 14px rgba(0,0,0,.16); animation:pop .38s cubic-bezier(.34,1.56,.64,1) backwards; }
+.spbar button.icon { width:51px; height:51px; padding:0; border-radius:999px; background:color-mix(in srgb, var(--card) 85%, transparent); color:var(--accent); border:1.5px solid color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow:0 4px 14px rgba(0,0,0,.16); }
 .spbar button svg { width:24px; height:24px; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; }
 .chip { background:var(--accent-soft); color:var(--text); border-radius:999px; padding:5px 11px; font-size:14px; }
@@ -315,8 +330,8 @@ html:has(.drawer.open), html:has(.drawer.open) body { overflow:hidden; }
 .recent { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin-top:8px; }
 .recent .chip { white-space:nowrap; flex:none; }
 /* Scrolled past the input: one compact row stays on top. */
-.mini { position:sticky; top:0; z-index:2; margin:0 -16px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; }
-.mini.hidden { display:none; }
+.mini { position:sticky; top:0; z-index:2; height:64px; margin:0 -16px -64px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); display:flex; gap:8px; align-items:center; visibility:hidden; opacity:0; pointer-events:none; transition:opacity .15s; }
+.mini.visible { visibility:visible; opacity:1; pointer-events:auto; }
 .mini input { flex:1; margin:0; border-radius:999px; padding:9px 14px; }
 .mini label svg, .irow label svg { width:18px; height:18px; }
 .mini label { display:inline-flex; align-items:center; justify-content:center; flex:none; cursor:pointer; }
@@ -324,10 +339,58 @@ html:has(.drawer.open), html:has(.drawer.open) body { overflow:hidden; }
 .qa .a { white-space:normal; }
 .qa .a p, .qa .a ul { margin:4px 0; } .qa .a ul { padding-left:20px; }
 .qa .a code { font:14px ui-monospace, Menlo, monospace; background:var(--accent-soft); border-radius:4px; padding:0 4px; }
+/* Compact phones only: preserve control positions, colors and tablet sizing. */
+@media (max-width:600px) {
+  :root { --nav-clearance:72px; }
+  body { font-size:15px; line-height:1.45; }
+  header { padding-top:calc(8px + env(safe-area-inset-top)); padding-bottom:8px; }
+  header h1 { font-size:24px; }
+  header .icon + h1, header.compact h1 { font-size:17px; }
+  .card { border-radius:16px; padding:16px 14px; margin-bottom:10px; }
+  .term { font-size:26px; }
+  .back { font-size:15px; margin-top:12px; padding-top:12px; }
+  .sec { margin-top:12px; }
+  .box { padding:9px 10px; }
+  .hero { gap:6px; }
+  .hero .hw { font-size:24px; }
+  .ipa { font-size:13px; }
+  .ubadge { font-size:11px; padding:2px 7px; }
+  .ex { padding:7px 0; }
+  .pills { gap:4px; margin-bottom:5px; }
+  .pills button { padding:5px 10px; }
+  .prompt { font-size:17px; }
+  .answer { gap:6px; margin-top:12px; }
+  .answer input { font-size:16px; padding:10px; }
+  .answer button { font-size:14px; padding:10px; }
+  .sbar button.icon, .spbar button.icon { width:44px; height:44px; }
+  .sbar button svg, .spbar button svg { width:21px; height:21px; }
+  .dock, .grades { padding:8px 16px; }
+  .grades { row-gap:4px; column-gap:6px; padding-block:4px; }
+  .grades button { padding:10px 6px; font-size:14px; border-radius:11px; }
+  .grades:has(#autoGrade:not(.hidden)) button[data-g]:not(#autoGrade) {
+    position:relative; isolation:isolate; width:100%; height:44px; min-height:44px;
+    padding:0 4px; font-size:12px; gap:4px; border-radius:9px; background:transparent !important;
+  }
+  .grades:has(#autoGrade:not(.hidden)) button[data-g]:not(#autoGrade)::before {
+    content:''; position:absolute; inset:6px 0; border-radius:9px; z-index:-1;
+    background:var(--grade-color);
+  }
+  .grades [data-g="0"] { --grade-color:var(--again); }
+  .grades [data-g="1"] { --grade-color:var(--hard); }
+  .grades [data-g="2"] { --grade-color:var(--easy); }
+  .grades:has(#autoGrade:not(.hidden)) button[data-g]:not(#autoGrade).suggest { box-shadow:none; }
+  .grades:has(#autoGrade:not(.hidden)) button[data-g]:not(#autoGrade).suggest::before { outline:1px solid var(--accent); outline-offset:2px; }
+  .grades:has(#autoGrade:not(.hidden)) button[data-g]:not(#autoGrade) svg { width:15px; height:15px; }
+  #autoGrade { padding:11px 8px !important; }
+  nav { padding:4px; border-radius:22px; }
+  nav button { font-size:11px; padding:6px 2px; border-radius:17px; min-height:48px; }
+  nav button svg { width:38px; height:26px; }
+}
 </style>
 </head>
 <body>
-<header><button id="back" class="icon hidden" aria-label="Back">&lsaquo; Back</button><h1 id="title">Review</h1><span id="meta" class="muted"></span><button id="installOpen" class="icon round hidden" aria-label="Install on Home Screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></button><button id="theme" class="icon round" aria-label="Toggle dark mode"></button></header>
+<div id="portrait-guard" role="status">Rotate your phone to portrait to continue.</div>
+<header><button id="back" class="icon hidden" aria-label="Back">&lsaquo; Back</button><h1 id="title">Review</h1><span id="connection" class="muted" role="status"></span><span id="meta" class="muted"></span><button id="installOpen" class="icon round hidden" aria-label="Install on Home Screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></button><button id="theme" class="icon round" aria-label="Toggle dark mode"></button></header>
 <div id="ptr" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Pull to refresh</span></div>
 <main id="view"></main>
 <div id="selbar" class="selbar hidden"><button data-sel="learn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg>Learn</button><button data-sel="translate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M10 5c-1 4-3.5 7-6 8.5M6 9c1.2 2 3 3.5 5 4.5"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg>Translate</button></div>
@@ -348,27 +411,96 @@ html:has(.drawer.open), html:has(.drawer.open) body { overflow:hidden; }
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
-const api = (path, opts) => fetch(path + (path.includes('?') ? '&' : '?') + 't=' + token, opts)
-  .then(async r => { if (!r.ok) throw new Error((await r.text()) || r.status); return r; });
+let backend = location.origin;
+let backendReady;
+const backendURL = (origin, path) => origin + path + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(token);
+async function chooseBackend() {
+  let origins = '__ADD_INS__'.startsWith('https://') ? ['__ADD_INS__'] : [];
+  try { const saved = JSON.parse(localStorage.getItem('studyAddIns:' + token) || '[]'); if (saved.length) origins = saved; } catch (_) {}
+  try {
+    const response = await fetch(backendURL(location.origin, '/add-ins'), {signal: AbortSignal.timeout(2000)});
+    if (!response.ok) throw new Error('Mac unavailable');
+    origins = await response.json();
+    try { localStorage.setItem('studyAddIns:' + token, JSON.stringify(origins)); } catch (_) {}
+    for (const origin of origins) {
+      try {
+        const health = await fetch(backendURL(origin, '/health'), {signal: AbortSignal.timeout(2000)}).then(r => r.ok ? r.json() : null);
+        if (health?.pending) { backend = origin; document.getElementById('connection').textContent = 'PC: syncing'; return; }
+      } catch (_) {}
+    }
+    backend = location.origin;
+    if (document.getElementById('connection')) document.getElementById('connection').textContent = '';
+    return;
+  } catch (_) {}
+  for (const origin of origins) {
+    if (!/^https:\/\/[a-z0-9.-]+\.ts\.net(?::\d+)?$/.test(origin)) continue;
+    try {
+      const response = await fetch(backendURL(origin, '/health'), {signal: AbortSignal.timeout(3000)});
+      if (!response.ok) continue;
+      const health = await response.json();
+      backend = origin;
+      const synced = health.syncedAt ? new Date(health.syncedAt).toLocaleString() : 'unknown';
+      const status = document.getElementById('connection');
+      status.textContent = health.conflicts ? 'PC: sync conflict' : 'PC';
+      status.title = 'Last Mac sync: ' + synced;
+      return;
+    } catch (_) {}
+  }
+  throw new Error('No study server available. Check Tailscale and your companion PC.');
+}
+async function api(path, opts) {
+  backendReady ||= chooseBackend();
+  try { await backendReady; } catch (error) { backendReady = null; throw error; }
+  let response;
+  try {
+    response = await fetch(backendURL(backend, path), {...opts, signal: AbortSignal.timeout(opts ? 120000 : 15000)});
+  } catch (error) {
+    backendReady = null;
+    if (opts) throw new Error('Connection lost. Result may already be saved. Refresh before trying again.');
+    await (backendReady = chooseBackend());
+    response = await fetch(backendURL(backend, path), {signal: AbortSignal.timeout(15000)});
+  }
+  if (!response.ok) throw new Error((await response.text()) || response.status);
+  return response;
+}
+if (location.protocol === 'https:' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js?t=' + encodeURIComponent(token)).then(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const worker = registration.active;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { document.documentElement.dataset.offlineReady = 'true'; if (backend === location.origin) document.getElementById('connection').textContent = 'Ready'; };
+    worker.postMessage({type:'CACHE_SHELL', url:location.href}, [channel.port2]);
+  }).catch(() => {});
+}
 // The app may ship a newer page while this tab stays open; offer a reload instead of serving stale UI.
-const checkVersion = () => api('/version').then(r => r.text()).then(v => { if (v !== '__VERSION__') toast('New version available', 'Reload', () => location.reload(), 0); }).catch(() => {});
+const checkVersion = () => api('/version').then(r => r.text()).then(v => { if (backend === location.origin && v !== '__VERSION__') toast('New version available', 'Reload', () => location.reload(), 0); }).catch(() => {});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 setInterval(checkVersion, 60000);
+// The shell may come from the worker cache, so check right after launch too.
+setTimeout(checkVersion, 1500);
 // Any write may change what the lists show, so the read cache starts over.
-const post = (path, body) => { cache.clear(); return api(path, { method:'POST', body: JSON.stringify(body) }); };
+const post = (path, body) => { cache.clear(); return api(path, { method:'POST', body: JSON.stringify({...body, operationID: crypto.randomUUID()}) }); };
 // Stale-while-revalidate: paint the last response at once, then repaint if the Mac sends something newer.
 // navSeq moves on every screen change so a late response never paints over another screen.
 const cache = new Map();
 let navSeq = 0;
+function loadingHTML(title = 'Loading…', detail = 'Fetching your study content') {
+  return '<div class="loading-card" role="status"><div class="loading-head"><span class="spinner" aria-hidden="true"></span><div><strong>' + esc(title) + '</strong><span class="muted">' + esc(detail) + '</span></div></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>';
+}
 // quiet: the caller keeps its own controls on screen, so no Loading placeholder.
+// List reads also live in localStorage, so a cold launch paints the last data before the network answers.
+const DISK = ['/api/stats', '/api/passages', '/api/history'];
+const diskKey = path => DISK.some(d => path.startsWith(d)) ? 'swr:' + token + ':' + path : null;
+const diskGet = path => { try { const k = diskKey(path); return k ? localStorage.getItem(k) : null; } catch { return null; } };
+const diskSet = (path, text) => { try { const k = diskKey(path); if (k && text.length < 1500000) localStorage.setItem(k, text); } catch {} };
 async function swr(path, render, quiet) {
-  const seq = navSeq, hit = cache.get(path);
+  const seq = navSeq, hit = cache.get(path) ?? diskGet(path);
   let slow;
   if (hit) render(JSON.parse(hit));
-  else if (!quiet) slow = setTimeout(() => { if (seq === navSeq) $('view').innerHTML = '<p class="muted">Loading…</p>'; }, 200);
+  else if (!quiet) slow = setTimeout(() => { if (seq === navSeq) $('view').innerHTML = loadingHTML(); }, 200);
   try {
     const text = await api(path).then(r => r.text());
-    cache.set(path, text);
+    cache.set(path, text); diskSet(path, text);
     if (text !== hit && seq === navSeq) render(JSON.parse(text));
   } catch (err) { if (!hit) throw err; }
   finally { clearTimeout(slow); }
@@ -407,6 +539,8 @@ const IC = {
 };
 const CHECK = svg('<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>');
 const STOP = svg('<rect x="6" y="6" width="12" height="12" rx="2"/>');
+const PAUSE = svg('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>');
+const RESUME = svg('<path d="M7 5v14l11-7z"/>');
 // Dark/light toggle; with nothing stored the page follows the phone setting.
 const SUN = svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
 const MOON = svg('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>');
@@ -428,12 +562,48 @@ applyTheme(store.get('theme'));
 $('theme').onclick = () => { const t = isDark() ? 'light' : 'dark'; store.set('theme', t); applyTheme(t); };
 let state = { tab:'review', cards:[], index:0, done:0, filter: store.get('dialogueGroup') || '', tier: store.get('dialogueTier') || '' };
 
-function play(text, id, lang, slow) {
-  const q = 'text=' + encodeURIComponent(text) + (id ? '&id=' + id : '') + (lang ? '&lang=' + encodeURIComponent(lang) : '');
+let passageAudio = new Map();
+const audioQuery = (text, id, lang) => 'text=' + encodeURIComponent(text) + (id ? '&id=' + id : '') + (lang ? '&lang=' + encodeURIComponent(lang) : '');
+function fetchPassageAudio(text) {
+  const q = audioQuery(text, null, 'English'), cache = passageAudio;
+  if (!cache.has(q)) {
+    const pending = api('/api/audio?' + q).then(async response => {
+      if (!response.ok) throw new Error('Audio download failed');
+      const blob = await response.blob();
+      if (!blob.size) throw new Error('Empty audio');
+      if (cache !== passageAudio) throw new Error('Dialogue closed');
+      return URL.createObjectURL(blob);
+    }).catch(error => { cache.delete(q); throw error; });
+    cache.set(q, pending);
+  }
+  return cache.get(q);
+}
+async function prefetchPassageAudio(turns, active, update) {
+  const texts = [...new Set(turns.map(t => t.source))];
+  let next = 0, ready = 0, failed = 0;
+  update(ready, texts.length, failed);
+  await Promise.all(Array.from({length:Math.min(2, texts.length)}, async () => {
+    while (active() && next < texts.length) {
+      const text = texts[next++];
+      try { await fetchPassageAudio(text); ready++; } catch { failed++; }
+      if (active()) update(ready, texts.length, failed);
+    }
+  }));
+}
+let playSeq = 0;
+const RATES = [0.5, 0.7, 0.75, 0.8, 0.9, 1, 1.25, 1.5, 2];
+let autoRate = 1;
+async function play(text, id, lang, slow, rate) {
+  const seq = ++playSeq, q = audioQuery(text, id, lang);
+  player.pause();
+  let src;
+  try { src = passageAudio.has(q) ? await passageAudio.get(q) : backendURL(backend, '/api/audio?' + q); }
+  catch { src = backendURL(backend, '/api/audio?' + q); }
+  if (seq !== playSeq) return;
   return new Promise(resolve => {
-    player.src = '/api/audio?' + q + '&t=' + token;
-    player.playbackRate = slow ? 0.7 : 1;
-    player.onended = player.onerror = resolve;
+    player.src = src;
+    player.playbackRate = rate || (slow ? 0.7 : 1);
+    player.onended = player.onerror = player.onpause = resolve;
     player.play().catch(resolve);
   });
 }
@@ -442,7 +612,9 @@ function play(text, id, lang, slow) {
 let leaveMsg = null;
 const leaveOk = () => !leaveMsg || confirm(leaveMsg);
 function setHeader(title, meta, back) {
-  navSeq++; leaveMsg = null;
+  navSeq++; leaveMsg = null; playSeq++; player.pause();
+  for (const pending of passageAudio.values()) pending.then(url => URL.revokeObjectURL(url)).catch(() => {});
+  passageAudio = new Map();
   $('title').textContent = title; $('meta').textContent = meta || '';
   $('back').classList.toggle('hidden', !back);
   $('back').onclick = back ? () => { if (leaveOk()) back(); } : null;
@@ -459,14 +631,17 @@ function setSpeak(html) {
 }
 const SPK = '<button class="icon round" id="say" aria-label="Speak">' + SPEAKER + '</button><button class="icon round" id="saySlow" aria-label="Speak slowly">' + SLOW + '</button>';
 function setDock(html) {
-  $('dock').innerHTML = html;
+  if (setDock.html !== html) {
+    $('dock').innerHTML = html;
+    setDock.html = html;
+  }
   $('dock').classList.toggle('hidden', !html);
   pad();
 }
 // Keeps the end of the page clear of whichever bottom bar is showing.
 function pad() {
   const bar = [$('dock'), $('grades')].find(b => !b.classList.contains('hidden'));
-  const nav = 'calc(max(8px, env(safe-area-inset-bottom) - 12px) + 84px)';
+  const nav = 'calc(max(8px, env(safe-area-inset-bottom) - 12px) + var(--nav-clearance, 84px))';
   const base = bar === $('dock') ? 'max(' + nav + ', var(--kb, 0px))' : nav;
   // The floating nav covers the page end too, not just the bar above it.
   $('view').style.paddingBottom = 'calc(' + nav + ' + ' + (bar ? bar.offsetHeight : 0) + 'px + 8px)';
@@ -698,7 +873,7 @@ const qkind = () => store.get('qkind') || '';
 
 // mode: undefined = due cards (writes the schedule); 'practice' / 'shuffle' = Mac's Review All, no grades saved.
 async function startReview(mode) {
-  $('view').innerHTML = '<p class="muted">Loading…</p>';
+  $('view').innerHTML = loadingHTML();
   const q = [qkind() ? 'kind=' + qkind() : '', mode ? 'all=1' : ''].filter(Boolean).join('&');
   const seq = navSeq;
   let cards;
@@ -706,6 +881,7 @@ async function startReview(mode) {
   catch (err) { if (seq === navSeq) { fail(err); loadReview(); } return; }
   if (seq !== navSeq) return;
   if (mode === 'shuffle') for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+  if (mode === 'practice') cards = leastRecentlySeen(cards);
   state.cards = cards;
   state.practice = !!mode;
   state.index = 0; state.done = 0; state.graded = {};
@@ -716,7 +892,7 @@ async function startReview(mode) {
 let nw = { level:'all', words:[], index:0, learned:0, shown:false };
 async function loadNewWords(level) {
   if (level !== undefined) nw.level = level;
-  $('view').innerHTML = '<p class="muted">Loading…</p>';
+  $('view').innerHTML = loadingHTML();
   const d = await api('/api/newwords?level=' + nw.level).then(r => r.json());
   Object.assign(nw, { words: d.words, index: 0, total: d.total, levels: d.levels });
   renderNewWord();
@@ -891,23 +1067,38 @@ function nearMiss(typed, answer) {
 }
 
 const GRADES = [['Again', 'var(--again)'], ['Hard', 'var(--hard)'], ['Easy', 'var(--easy)']];
-const needsTyping = c => c && c.question && c.question.kind !== 'flip' && !c.question.choices;
-let grading = false;
+let grading = false, gradeUncertain = false;
+// Practice writes no schedule, so this phone remembers when each card was last answered and
+// Review All continues with the cards unseen for longest. Kept here so it works on either backend.
+const seenAt = () => { try { return JSON.parse(store.get('seenAt')) || {}; } catch { return {}; } };
+const markSeen = id => store.set('seenAt', JSON.stringify({...seenAt(), [id]: Date.now()}));
+const leastRecentlySeen = cards => {
+  const local = seenAt(), at = c => Math.max(c.seen || 0, local[c.id] || 0);
+  return [...cards].sort((a, b) => at(a) - at(b));
+};
 async function gradeCard(g) {
   const card = state.cards[state.index];
-  if (!card || grading) return;
-  // Again re-queues this card, so it can also be the next one when it was last.
-  if (needsTyping(state.cards[state.index + 1] || (g === 0 ? card : null))) primeKeyboard();
+  if (!card || grading || gradeUncertain) return;
   grading = true;
-  try { if (!state.practice) await post('/api/grade', { id: card.id, grade: g }); }
-  catch (err) { toast('Could not save grade: ' + err.message); return; }
-  finally { grading = false; }
-  // Again comes back later in the same session, once, like ReviewPlanner.maxRelearnPerCard on the Mac.
+  const session = state;
+  const previous = { cards:[...state.cards], index:state.index, done:state.done, graded:{...state.graded} };
+  // Paint and focus the next card inside the tap, before waiting for grade persistence.
   const relearned = card.id in state.graded;
   state.graded[card.id] = g;
   if (g === 0 && !relearned) state.cards.splice(Math.min(state.index + 4, state.cards.length), 0, card);
   else state.done++;
   state.index++; renderCard(); scrollTo(0, 0);
+  try {
+    if (!session.practice) await post('/api/grade', { id: card.id, grade: g });
+    markSeen(card.id);
+  }
+  catch (err) {
+    // Never retry an ambiguous POST automatically: the server may already have saved it.
+    gradeUncertain = true;
+    if (state === session) { Object.assign(state, previous); renderCard(); scrollTo(0, 0); }
+    toast('Could not confirm grade. Refresh before grading again: ' + err.message, 'Refresh', () => location.reload(), 0);
+  }
+  finally { grading = false; }
 }
 $('grades').onclick = e => { const b = e.target.closest('[data-g]'); if (b) gradeCard(+b.dataset.g); };
 
@@ -915,6 +1106,7 @@ $('grades').onclick = e => { const b = e.target.closest('[data-g]'); if (b) grad
 async function loadDialogues() {
   setHeader('Dialogues', '');
   await swr('/api/passages', renderDialogues);
+  scrollTo(0, 0);
 }
 function renderDialogues(all) {
   const items = all.filter(i => !pending.has(i.key));
@@ -923,9 +1115,13 @@ function renderDialogues(all) {
   const byGroup = items.filter(i => !state.filter || i.group === state.filter);
   const tiers = [...new Set(byGroup.map(i => i.tier).filter(Boolean))].sort();
   if (!tiers.includes(state.tier)) state.tier = '';
-  const shown = byGroup.filter(i => !state.tier || i.tier === state.tier);
+  // Easy to hard: stable sort by tier name ("Tier 1 ..." < "Tier 2 ..."), study order kept inside a tier.
+  const tiered = byGroup.filter(i => !state.tier || i.tier === state.tier).sort((a, b) => (a.tier || '').localeCompare(b.tier || '', undefined, { numeric: true }));
+  const shown = tiered.filter(i => !i.isDone).concat(tiered.filter(i => i.isDone));
   $('meta').textContent = shown.length + ' passages';
-  setDock('<button id="create" class="primary">' + IC.plus + 'Create Dialogue</button>');
+  setDock('<div class="row"><button id="topicAudio" class="tinted"' + (shown.length ? '' : ' disabled') + '>' + SPEAKER + 'Listen All</button>' +
+    '<button id="create" class="primary">' + IC.plus + 'Create Dialogue</button></div>');
+  $('topicAudio').onclick = () => showTopicAudio(shown, [state.filter || 'All Topics', state.tier || 'All Tiers'].join(', '));
   $('view').innerHTML = (groups.length ? '<select id="group" aria-label="Topic">' + ['', ...groups].map(g => '<option value="' + esc(g) + '"' + (g === state.filter ? ' selected' : '') + '>' + (g ? esc(g) : 'All Topics') + '</option>').join('') + '</select>' : '') +
     (tiers.length ? '<select id="tier" aria-label="Tier">' + ['', ...tiers].map(t => '<option value="' + esc(t) + '"' + (t === state.tier ? ' selected' : '') + '>' + (t ? esc(t) : 'All Tiers') + '</option>').join('') + '</select>' : '') +
     '<div class="plist">' + shown.map(i => '<div class="pwrap"><div class="pacts">' +
@@ -969,6 +1165,103 @@ function renderDialogues(all) {
   });
 }
 
+// Joins every line of the filtered passages into one MP3 (frames concatenate cleanly), so the
+// phone gets a single track with seek, speed and lock-screen playback.
+async function showTopicAudio(list, label) {
+  setHeader('Listen All', '', loadDialogues);
+  const seq = navSeq, active = () => seq === navSeq;
+  $('view').innerHTML = '<p class="scene">' + esc(label) + '</p><div id="taStatus" class="audio-status" role="status" aria-live="polite"></div><div id="taPlayer"></div>';
+  const status = (title, done, total, extra) => { $('taStatus').innerHTML = '<strong>' + title + '</strong><progress max="' + Math.max(1, total) + '" value="' + done + '"></progress><span class="muted">' + extra + '</span>'; };
+  status('Loading passages', 0, list.length, '0 of ' + list.length + ' passages');
+  const passages = [];
+  for (let i = 0; i < list.length && active(); i++) {
+    try { passages.push(await api('/api/passage?key=' + encodeURIComponent(list[i].key)).then(r => r.json())); } catch {}
+    if (active()) status('Loading passages', i + 1, list.length, (i + 1) + ' of ' + list.length + ' passages');
+  }
+  const lines = passages.flatMap(p => p.turns.map(t => t.source));
+  const owner = passages.flatMap((p, k) => p.turns.map(() => k));
+  if (!active()) return;
+  if (!lines.length) { $('taStatus').innerHTML = '<strong>No dialogue lines in this filter</strong>'; return; }
+  const parts = new Array(lines.length);
+  let next = 0, ready = 0, failed = 0;
+  const update = () => status('Downloading audio', ready + failed, lines.length, ready + ' of ' + lines.length + ' lines ready' + (failed ? ', ' + failed + ' skipped' : ''));
+  update();
+  await Promise.all(Array.from({length:Math.min(8, lines.length)}, async () => {
+    while (active() && next < lines.length) {
+      const i = next++;
+      try { parts[i] = await api('/api/audio?' + audioQuery(lines[i], null, 'English')).then(r => r.blob()); ready++; } catch { failed++; }
+      if (active()) update();
+    }
+  }));
+  if (!active()) return;
+  const blobs = parts.filter(b => b && b.size);
+  // Line audio is CBR MP3, so byte offsets map to seconds; the share of bytes per passage gives its start.
+  const starts = [], total = blobs.reduce((n, b) => n + b.size, 0);
+  let bytes = 0;
+  parts.forEach((b, i) => { if (!b || !b.size) return; if (starts[owner[i]] === undefined) starts[owner[i]] = bytes / total; bytes += b.size; });
+  if (!blobs.length) { $('taStatus').innerHTML = '<strong>Audio could not be downloaded</strong>'; return; }
+  const url = URL.createObjectURL(new Blob(blobs, {type:'audio/mpeg'}));
+  $('taStatus').innerHTML = '<strong>' + passages.length + ' passages, ' + blobs.length + ' lines</strong>' + (failed ? '<br><span class="muted">' + failed + ' lines skipped</span>' : '');
+  $('taPlayer').innerHTML = '<audio id="taAudio" controls preload="auto" style="width:100%;margin:8px 0"></audio>' +
+    '<div class="plist">' + passages.map(p => '<div class="prow"><span class="lead">' + IC.chat + '</span><div class="body"><div class="t">' + esc(p.title) + '</div><div class="muted">' + p.turns.length + ' lines</div></div></div>').join('') + '</div>';
+  const audio = $('taAudio');
+  audio.src = url;
+  // Lock screen and Control Center: route play, pause, seek and passage skips through this page so
+  // the dock button, speed and now-playing title stay in sync with what the phone shows.
+  const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
+  const ACTIONS = ['play', 'pause', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'];
+  const at = () => { const f = audio.duration ? audio.currentTime / audio.duration : 0; let k = 0; starts.forEach((s, j) => { if (s !== undefined && s <= f) k = j; }); return k; };
+  let shownPassage = -1;
+  const meta = () => {
+    if (!ms || !window.MediaMetadata) return;
+    const k = at();
+    if (k === shownPassage) return;
+    shownPassage = k;
+    ms.metadata = new MediaMetadata({ title: passages[k].title, artist: label, album: 'NTranslate', artwork: [{ src: (document.querySelector('link[rel=apple-touch-icon]') || {}).href || '/icon.png', sizes: '512x512', type: 'image/png' }] });
+  };
+  const position = () => {
+    if (!ms || !ms.setPositionState || !isFinite(audio.duration)) return;
+    try { ms.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) }); } catch {}
+  };
+  const jump = dir => {
+    const k = Math.max(0, Math.min(passages.length - 1, at() + dir));
+    const s = starts.slice(k).find(v => v !== undefined);
+    if (s !== undefined && audio.duration) audio.currentTime = s * audio.duration;
+  };
+  const seek = t => { audio.currentTime = Math.max(0, Math.min(audio.duration || 0, t)); position(); };
+  if (ms) {
+    const handlers = {
+      play: () => { audio.playbackRate = autoRate; audio.play().catch(() => {}); },
+      pause: () => audio.pause(),
+      seekbackward: d => seek(audio.currentTime - (d.seekOffset || 10)),
+      seekforward: d => seek(audio.currentTime + (d.seekOffset || 10)),
+      seekto: d => seek(d.seekTime),
+      previoustrack: () => jump(audio.currentTime - (starts[at()] || 0) * audio.duration > 3 ? 0 : -1),
+      nexttrack: () => jump(1)
+    };
+    ACTIONS.forEach(a => { try { ms.setActionHandler(a, handlers[a]); } catch {} });
+  }
+  const leave = () => {
+    audio.pause(); URL.revokeObjectURL(url);
+    if (ms) { ACTIONS.forEach(a => { try { ms.setActionHandler(a, null); } catch {} }); ms.metadata = null; ms.playbackState = 'none'; }
+    loadDialogues();
+  };
+  setHeader('Listen All', '', leave);
+  setDock('<div class="row"><button id="taPlay" class="primary">' + RESUME + 'Play</button>' +
+    '<select id="taRate" class="rate" aria-label="Playback speed">' + RATES.map(r => '<option value="' + r + '"' + (r === autoRate ? ' selected' : '') + '>' + r + '×</option>').join('') + '</select></div>');
+  const paint = () => { $('taPlay').innerHTML = audio.paused ? RESUME + 'Play' : PAUSE + 'Pause'; };
+  const sync = () => { paint(); if (ms) ms.playbackState = audio.paused ? 'paused' : 'playing'; position(); };
+  audio.onpause = audio.onended = sync;
+  // iOS can reset the speed when playback resumes from the lock screen.
+  audio.onplay = () => { if (audio.playbackRate !== autoRate) audio.playbackRate = autoRate; meta(); sync(); };
+  audio.ontimeupdate = meta;
+  audio.onseeked = position;
+  audio.onratechange = position;
+  audio.onloadedmetadata = () => { audio.playbackRate = autoRate; meta(); position(); };
+  $('taPlay').onclick = () => { audio.playbackRate = autoRate; audio.paused ? audio.play().catch(fail) : audio.pause(); };
+  $('taRate').onchange = () => { autoRate = Number($('taRate').value); audio.playbackRate = autoRate; };
+}
+
 function showCreate() {
   setHeader('Create Dialogue', '', loadDialogues);
   $('view').innerHTML = '<label class="lb" for="words">Words (comma separated)</label><input id="words" class="text" placeholder="e.g. deploy, rollback, flaky" autocapitalize="off">' +
@@ -987,8 +1280,15 @@ function showCreate() {
 
 let readMode = 'both';
 async function openPassage(key) {
-  const p = await api('/api/passage?key=' + key).then(r => r.json());
+  setHeader('Dialogue', '', loadDialogues);
+  const opening = navSeq;
+  $('view').innerHTML = loadingHTML('Opening dialogue', 'Loading conversation and audio controls');
+  let p;
+  try { p = await api('/api/passage?key=' + encodeURIComponent(key)).then(r => r.json()); }
+  catch (error) { if (opening === navSeq) { $('view').innerHTML = '<div class="loading-card" role="alert">Could not load dialogue. <button id="retryPassage">Try Again</button></div>'; $('retryPassage').onclick = () => openPassage(key); fail(error); } return; }
+  if (opening !== navSeq) return;
   setHeader(p.title, '', () => { stop = true; player.pause(); loadDialogues(); });
+  const passageSeq = navSeq, active = () => passageSeq === navSeq;
   if (!p.isDone) leaveMsg = 'Leave this dialogue?';
   let stop = false;
   const body = p.turns.length
@@ -999,9 +1299,22 @@ async function openPassage(key) {
   $('view').innerHTML = (p.scenario ? '<p class="scene">' + esc(p.scenario) + '</p>' : '') +
     (p.words.length ? '<div class="chips" style="margin-bottom:10px">' + p.words.map(w => '<button class="chip" data-look="' + esc(w) + '">' + esc(w) + '</button>').join('') + '</div>' : '') +
     '<div class="seg"><button data-m="src">English</button><button data-m="tr">Vietnamese</button><button data-m="both">Both</button></div>' +
-    '<div id="turns">' + body + '</div>';
+    '<div id="audioStatus" class="audio-status" role="status" aria-live="polite"></div><div id="turns">' + body + '</div>';
+  const audioStatus = $('audioStatus');
+  const updateAudio = (ready, total, failed) => {
+    const finished = ready + failed === total;
+    audioStatus.innerHTML = '<strong>' + (finished ? failed ? 'Some audio could not be downloaded' : 'All audio ready' : 'Downloading dialogue audio') + '</strong>' +
+      '<progress max="' + Math.max(1, total) + '" value="' + ready + '" aria-label="Dialogue audio downloaded"></progress>' +
+      '<span class="muted">' + ready + ' of ' + total + ' unique audio clips ready' + (failed ? ', ' + failed + ' failed' : '') + '</span>' +
+      (finished && failed ? '<br><button id="retryAudio">Retry Audio</button>' : '');
+    if ($('retryAudio')) $('retryAudio').onclick = downloadAudio;
+  };
+  const downloadAudio = () => prefetchPassageAudio(p.turns, active, updateAudio);
+  downloadAudio();
   setDock('<div class="row"><button id="markDone" class="' + (p.isDone ? 'green' : 'tinted') + '">' + IC.check + (p.isDone ? 'Done Again' : 'Mark Done') + '</button>' +
-    '<button id="all" class="primary">' + SPEAKER + 'Play All</button></div>');
+    '<button id="all" class="primary">' + SPEAKER + 'Play All</button>' +
+    '<button id="stopAll" class="icon stopAll hidden" aria-label="Stop">' + STOP + '</button>' +
+    '<select id="rate" class="rate" aria-label="Auto Play speed">' + RATES.map(r => '<option value="' + r + '"' + (r === autoRate ? ' selected' : '') + '>' + r + '×</option>').join('') + '</select></div>');
   const turns = $('turns');
   const seg = [...$('view').querySelectorAll('[data-m]')];
   // Both languages stay on screen; the one not chosen is blurred until tapped, like the Mac.
@@ -1022,6 +1335,12 @@ async function openPassage(key) {
   const lit = i => bubbles.forEach((b, j) => b.classList.toggle('playing', i === j));
   bubbles.forEach((b, i) => b.onclick = async e => {
     const btn = e.target.closest('[data-p]');
+    // During Play All a tap on a line carries playback on from that line.
+    if (playing && !btn) {
+      if (e.target.closest('.blur')) { b.classList.add('both'); paint(); }
+      jumpTo = i; paused = false; playSeq++; player.pause(); wake();
+      return;
+    }
     // Tapping blurred text reveals that line and speaks it, like the Mac.
     if (!btn) {
       if (!e.target.closest('.blur')) { const w = e.target.closest('.src b'); if (w) lookMarked(w); return; }
@@ -1032,12 +1351,31 @@ async function openPassage(key) {
     if (btn.dataset.p === 'l') return lookUp(p.turns[i].source);
     stop = true; lit(i); await play(p.turns[i].source, null, 'English', btn.dataset.p === 's'); lit(-1);
   });
-  let playing = false;
+  let playing = false, paused = false, jumpTo = null, wake = () => {};
+  const label = () => { $('all').innerHTML = !playing ? SPEAKER + 'Play All' : paused ? RESUME + 'Resume' : PAUSE + 'Pause'; $('stopAll').classList.toggle('hidden', !playing); };
+  $('rate').onchange = () => { autoRate = Number($('rate').value); if (playing) player.playbackRate = autoRate; };
+  $('stopAll').onclick = () => { stop = true; paused = false; playSeq++; player.pause(); wake(); };
+  // play() resolves on pause too, so the loop waits out a pause and finishes the same clip on resume.
+  const finishClip = () => new Promise(res => { player.onended = player.onerror = player.onpause = res; player.play().catch(res); });
   $('all').onclick = async () => {
-    if (playing) { stop = true; player.pause(); return; }
-    stop = false; playing = true; $('all').innerHTML = STOP + 'Stop';
-    for (let i = 0; i < p.turns.length && !stop; i++) { lit(i); bubbles[i].scrollIntoView({ block:'center', behavior:'smooth' }); await play(p.turns[i].source, null, 'English'); }
-    lit(-1); playing = false; $('all').innerHTML = SPEAKER + 'Play All';
+    if (playing) {
+      paused = !paused; label();
+      if (paused) player.pause(); else wake();
+      return;
+    }
+    stop = false; paused = false; jumpTo = null; playing = true; label();
+    // A pause tapped while a clip still downloads holds that clip as soon as it starts.
+    player.onplay = () => { if (playing && paused) player.pause(); };
+    for (let i = 0; i < p.turns.length && !stop && active(); i++) {
+      lit(i); bubbles[i].scrollIntoView({ block:'center', behavior:'smooth' });
+      await play(p.turns[i].source, null, 'English', false, autoRate);
+      while (!stop && active() && jumpTo === null && (paused || (!player.ended && !player.error))) {
+        if (paused) await new Promise(r => wake = r);
+        else await finishClip();
+      }
+      if (jumpTo !== null) { i = jumpTo - 1; jumpTo = null; label(); }
+    }
+    lit(-1); playing = false; paused = false; player.onplay = null; if (active()) label();
   };
   $('markDone').onclick = async () => {
     try { await post('/api/passage', { key, action:'done' }); stop = true; player.pause(); loadDialogues(); }
@@ -1080,7 +1418,7 @@ $('drawerMark').onclick = async () => {
 function closeDrawer() { $('drawer').classList.remove('open'); $('scrim').classList.remove('open'); document.activeElement.blur(); }
 
 function loadTranslate() {
-  $('drawerBody').innerHTML = '<div id="mini" class="mini hidden"><input id="miniIn" class="text" enterkeyhint="go" autocapitalize="off"><label class="icon round" aria-label="Text from image">' + IC.image + '<input id="miniImg" type="file" accept="image/*" hidden></label><button id="miniGo" class="primary" aria-label="Go">' + IC.next + '</button></div><div class="seg"><button data-m="translate">Translate</button><button data-m="learn">Learn</button></div>' +
+  $('drawerBody').innerHTML = '<div id="mini" class="mini" inert aria-hidden="true"><input id="miniIn" class="text" enterkeyhint="go" autocapitalize="off"><label class="icon round" aria-label="Text from image">' + IC.image + '<input id="miniImg" type="file" accept="image/*" hidden></label><button id="miniGo" class="primary" aria-label="Go">' + IC.next + '</button></div><div class="seg"><button data-m="translate">Translate</button><button data-m="learn">Learn</button></div>' +
     '<div class="lbar"><select id="trSource" aria-label="Source language"><option>Auto</option><option>English</option><option>Vietnamese</option></select><button id="trSwap" class="icon" aria-label="Swap languages">' + IC.swap + '</button>' +
     '<select id="trTarget" aria-label="Target language"><option>Auto</option><option>Vietnamese</option><option>English</option></select></div>' +
     '<div class="tin"><textarea id="trInput" enterkeyhint="go" placeholder="Type a word, a question ending with ?, or paste an image"></textarea><button id="trClear" class="icon clr hidden" aria-label="Clear">' + IC.x + '</button></div><div id="recent" class="recent"></div>' +
@@ -1114,27 +1452,45 @@ function loadTranslate() {
   $('trClear').onclick = () => { tr.text = ''; syncInput(); $('trInput').focus(); };
   $('miniGo').onclick = go;
   const db = $('drawerBody');
-  db.onscroll = () => $('mini').classList.toggle('hidden', !tr.result || db.scrollTop < $('trOut').offsetTop - 40);
+  db.onscroll = () => {
+    const mini = $('mini'), out = $('trOut');
+    const top = out.getBoundingClientRect().top - db.getBoundingClientRect().top;
+    const visible = !!tr.result && top <= (mini.classList.contains('visible') ? 48 : 32);
+    mini.classList.toggle('visible', visible);
+    mini.inert = !visible;
+    mini.setAttribute('aria-hidden', String(!visible));
+  };
   syncInput(); paintRecent();
   $('speakIn').onclick = () => tr.text.trim() && play(tr.text.trim(), null, tr.mode === 'learn' ? 'English' : tr.source !== 'Auto' ? tr.source : targetFor(tr.text) !== 'English' ? 'English' : 'Vietnamese');
   $('trGo').onclick = go;
   if (tr.result) renderResult(); else paintMark();
 }
 
-// Images are read on the Mac (Vision OCR); the phone shrinks them first to stay under the server's 1 MB body cap.
+// The model translates the image itself; Vision OCR runs alongside so the raw text shows up in the input first.
+// The phone shrinks the image to stay under the server's 1 MB body cap.
 async function ocrImage(file) {
-  $('trOut').innerHTML = '<p class="muted">Reading image…</p>';
+  $('trOut').innerHTML = '<p class="muted">Translating image…</p>';
+  $('trGo').disabled = true; askHistory = [];
   try {
     const bmp = await createImageBitmap(file), k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
     const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
     cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
     const image = cv.toDataURL('image/jpeg', 0.8).split(',')[1];
-    const r = await post('/api/ocr', { image });
-    if (!r.ok) throw new Error(r.statusText);
-    const { text } = await r.json();
-    if (!text.trim()) { $('trOut').innerHTML = '<p class="muted">No text found in the image.</p>'; return; }
-    tr.text = text; $('trInput').value = text; tr.result = null; runTranslate();
+    const target = tr.target !== 'Auto' ? tr.target : 'Vietnamese';
+    let done = false;
+    const ocr = post('/api/ocr', { image }).then(r => r.ok ? r.json() : null).then(o => {
+      if (!done && o && o.text.trim()) { tr.text = o.text; tr.result = null; syncInput(); }
+    }).catch(() => {});
+    const r = await post('/api/translate-image', { image, target });
+    if (!r.ok) throw new Error(await r.text() || r.statusText);
+    const v = await r.json(); done = true;
+    if (v.sourceText) { tr.text = v.sourceText; syncInput(); addRecent(v.sourceText); }
+    tr.result = Object.assign(v, { mode: 'translate', source: v.sourceText || tr.text, target: v.target || target });
+    renderResult();
+    if ($('hlist')) fetchHistory();
+    await ocr;
   } catch (err) { $('trOut').innerHTML = '<p class="muted">Failed: ' + esc(err.message) + '</p>'; }
+  $('trGo').disabled = false;
 }
 
 // One box does both: a word runs Learn/Translate, text ending with "?" asks about the result on screen.

@@ -481,7 +481,8 @@ final class ReviewSessionView: NSView {
         frontRow = NSStackView(views: [frontImages, sourceContainer])
         frontRow.orientation = .horizontal
         frontRow.alignment = .centerY
-        frontRow.spacing = 90
+        frontRow.spacing = 24
+        frontRow.distribution = .fill
         // The image column sets the row height; without hugging, the wrapping labels stretch to
         // fill it and push the term, pronunciation and buttons apart.
         // NSStackView hugs through its own setHuggingPriority, not the content-hugging one.
@@ -508,7 +509,20 @@ final class ReviewSessionView: NSView {
         ReviewControls.iconButton(readingHomeButton, symbol: "house", label: "Back to home (Esc)", target: self, action: #selector(tapHome))
         readingMetadata.font = .systemFont(ofSize: 11.5)
         readingMetadata.textColor = .secondaryLabelColor
-        readingHeader.setViews([readingHomeButton, readingHeading, readingMetadata], in: .leading)
+        backButton.title = "Back"
+        backButton.font = .systemFont(ofSize: 13)
+        backButton.image = NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
+        backButton.imagePosition = .imageLeading
+        backButton.imageScaling = .scaleNone
+        backButton.isBordered = false
+        backButton.contentTintColor = .secondaryLabelColor
+        backButton.target = self
+        backButton.action = #selector(tapBack)
+        backButton.toolTip = "Back to passages"
+        backButton.setAccessibilityLabel("Back to passages")
+        backButton.isHidden = true
+        readingHeader.setViews([backButton, readingHomeButton, readingHeading, readingMetadata], in: .leading)
         readingHeader.spacing = 12
         readingHeader.alignment = .centerY
         readingHeader.isHidden = true
@@ -535,9 +549,6 @@ final class ReviewSessionView: NSView {
         documentView.addSubview(innerStack)
 
         ReviewControls.actionButton(revealButton, title: "Show Answer (Space / Return)", symbol: "eye", target: self, action: #selector(tapReveal))
-        ReviewControls.actionButton(backButton, title: "Back", symbol: "chevron.backward", target: self, action: #selector(tapBack))
-        backButton.isHidden = true
-        ReviewControls.outline(backButton)
         ReviewControls.actionButton(markDoneButton, title: "Mark Done", symbol: "checkmark.circle", target: self, action: #selector(tapMarkDone))
         markDoneButton.isHidden = true
         ReviewControls.actionButton(regenerateButton, title: "Regenerate", symbol: "arrow.clockwise", target: self, action: #selector(tapRegenerate))
@@ -611,8 +622,7 @@ final class ReviewSessionView: NSView {
         actionStack.addArrangedSubview(revealButton)
         actionStack.addArrangedSubview(gradeStack)
         actionStack.addArrangedSubview(autoGradeStack)
-        // Back and Done sit side by side under the passage; Done is the green half.
-        let readingRow = NSStackView(views: [backButton, regenerateButton, markDoneButton])
+        let readingRow = NSStackView(views: [regenerateButton, markDoneButton])
         readingRow.orientation = .horizontal
         readingRow.spacing = 10
         readingRow.distribution = .fillEqually
@@ -660,6 +670,8 @@ final class ReviewSessionView: NSView {
                 return pin
             }(),
             frontImages.widthAnchor.constraint(equalToConstant: frontImages.width),
+            frontRow.widthAnchor.constraint(equalTo: innerStack.widthAnchor),
+            contextLabel.widthAnchor.constraint(equalTo: sourceContainer.widthAnchor),
             innerStack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 24),
             innerStack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -24),
             innerStack.centerYAnchor.constraint(equalTo: documentView.centerYAnchor),
@@ -674,7 +686,6 @@ final class ReviewSessionView: NSView {
             autoGradeStack.widthAnchor.constraint(equalTo: actionStack.widthAnchor),
             continueButton.widthAnchor.constraint(lessThanOrEqualTo: autoGradeStack.widthAnchor),
             revealButton.heightAnchor.constraint(equalToConstant: 38),
-            backButton.heightAnchor.constraint(equalToConstant: 38),
             markDoneButton.heightAnchor.constraint(equalToConstant: 38),
             regenerateButton.heightAnchor.constraint(equalToConstant: 38),
             firstChoiceButton.heightAnchor.constraint(equalToConstant: 34),

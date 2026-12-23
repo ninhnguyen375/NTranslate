@@ -186,6 +186,15 @@ struct ReviewPlannerCheck {
         expect(ConfusableDrillItem.matchInflection(of: "diversify", headword: "amplify", form: "amplified") == "diversified",
                "the distractor follows the same spelling rule")
 
+        var seen: [Int: Date] = [:]
+        let deck = Array(0..<5)
+        let first = ReviewPlanner.leastRecentlySeen(deck, limit: 2) { seen[$0] ?? .distantPast }
+        for id in first { seen[id] = Date(timeIntervalSince1970: Double(id)) }
+        let second = ReviewPlanner.leastRecentlySeen(deck, limit: 2) { seen[$0] ?? .distantPast }
+        expect(first == [0, 1] && second == [2, 3], "capped practice continues with unseen cards")
+        expect(ReviewPlanner.leastRecentlySeen(deck, limit: nil) { seen[$0] ?? .distantPast } == [2, 3, 4, 0, 1],
+               "uncapped practice keeps every card, oldest first")
+
         let card = LearnCard.parse("""
         Từ gốc: amplifier
         n. thiết bị khuếch đại tín hiệu âm thanh

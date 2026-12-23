@@ -185,6 +185,11 @@ extension PopoverController {
                 fallback: config.resolvedNativeLang
             )
             imageStreamAdoptedSource = false
+            // On-device OCR fills the source pane with raw text while the model still reads the image;
+            // the model's own transcription replaces it once it arrives.
+            VisionOCR.recognize(image) { [weak self] text in
+                Task { @MainActor in self?.showOCRPreview(text, generation: generation) }
+            }
             mainRequest = translator.translateImage(
                 image,
                 targetLang: targetLang,
@@ -244,6 +249,15 @@ extension PopoverController {
         ) { [weak self] result in
             Task { @MainActor in self?.finishTextTranslation(result, generation: generation, source: text, pair: pair, bypassCache: bypassCache) }
         }
+    }
+
+    /// Raw Vision text shown while image mode is still active, so a retry still sends the image.
+    func showOCRPreview(_ text: String, generation: Int) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard generation == requestGeneration, pendingImage != nil, !imageStreamAdoptedSource, !text.isEmpty else { return }
+        inputTextView.string = text
+        imagePlaceholderLabel.isHidden = true
+        reflowLayout()
     }
 
     /// The transcription arrives before the translation, so the input pane can drop image mode mid

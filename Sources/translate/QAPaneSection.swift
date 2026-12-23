@@ -9,6 +9,8 @@ final class QAPaneSection {
         var answer: String
         var isPending: Bool
         var failed: Bool = false
+        /// Real model text has arrived, so it renders like a finished answer instead of a placeholder.
+        var hasStreamed = false
     }
 
     let host = NSView(frame: .zero)
@@ -53,6 +55,7 @@ final class QAPaneSection {
     func updateLastAnswer(_ answer: String) {
         guard let index = turns.indices.last, turns[index].isPending else { return }
         turns[index].answer = answer
+        turns[index].hasStreamed = true
     }
 
     func completeLastTurn(with answer: String, failed: Bool = false) {
@@ -80,7 +83,7 @@ final class QAPaneSection {
 
             let answerStart = body.length
             appendRole(body, title: "NTranslate", color: assistantColor, font: roleFont)
-            if turn.isPending {
+            if turn.isPending && !turn.hasStreamed {
                 body.append(.plainDisplay(turn.answer, font: font, color: pendingColor))
             } else if turn.failed || turn.answer.hasPrefix("Error:") || turn.answer.hasPrefix("Lỗi:") {
                 body.append(.plainDisplay(turn.answer, font: font, color: errorColor))

@@ -115,6 +115,25 @@ enum ReviewPlanner {
 
     // MARK: - Scheduling
 
+    /// Study days begin at 03:00 in the learner's local calendar.
+    static func studyDayStart(for date: Date, calendar: Calendar = .current) -> Date {
+        let midnight = calendar.startOfDay(for: date)
+        let boundary = calendar.date(bySettingHour: 3, minute: 0, second: 0, of: midnight)!
+        if date >= boundary { return boundary }
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: midnight)!
+        return calendar.date(bySettingHour: 3, minute: 0, second: 0, of: yesterday)!
+    }
+
+    static func nextStudyDay(after date: Date, calendar: Calendar = .current) -> Date {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: studyDayStart(for: date, calendar: calendar))!
+        return calendar.date(bySettingHour: 3, minute: 0, second: 0, of: tomorrow)!
+    }
+
+    /// Older schedules stored midnight; keep their calendar date, move the cutoff to 03:00.
+    static func dueDayStart(for date: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(bySettingHour: 3, minute: 0, second: 0, of: date)!
+    }
+
     static let maxIntervalDays = 365
     /// Anki's own threshold: a card missed this often is fighting the learner, not teaching them.
     static let leechLapses = 8
@@ -170,6 +189,16 @@ enum ReviewPlanner {
     }
 
     // MARK: - Session order
+
+    /// Practice queue: the cards unseen for longest come first, ties keep deck order, so capped
+    /// sessions walk through the whole deck instead of repeating its head.
+    static func leastRecentlySeen<T>(_ items: [T], limit: Int?, lastSeen: (T) -> Date) -> [T] {
+        let sorted = items.enumerated()
+            .map { (offset: $0.offset, item: $0.element, seen: lastSeen($0.element)) }
+            .sorted { ($0.seen, $0.offset) < ($1.seen, $1.offset) }
+            .map(\.item)
+        return limit.map { Array(sorted.prefix(max(0, $0))) } ?? sorted
+    }
 
     /// A missed card comes back later in the same session instead of waiting for tomorrow: the
     /// first successful recall after a miss is what actually fixes the memory.
