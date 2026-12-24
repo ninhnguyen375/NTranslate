@@ -1,106 +1,179 @@
-# NTranslate
+<p align="center"><img src="docs/images/icon.png" alt="NTranslate icon" width="96"></p>
 
-Native macOS menu bar app that translates selected text with a global hotkey. Reads the selection via Accessibility (clipboard fallback), calls an OpenAI-compatible chat/TTS API, and shows a popup near the cursor.
+<h1 align="center">NTranslate</h1>
 
-Designed to work with **[9router](https://github.com/decolua/9router)** — a local OpenAI-compatible AI gateway (`http://localhost:20128/v1`) that routes chat and speech to many upstream providers. Default `config.json.example` points at 9router’s chat and TTS endpoints; any other OpenAI-compatible API also works.
-
-NTranslate does **not** auto-replace the selected text.
-
-## Screenshots
-
-Select text anywhere → press `Option+D` → popup near the cursor.
+<p align="center"><strong>Translate anything on your Mac, then actually remember it.</strong><br>
+A native menu bar app that turns the words you look up into a daily study habit.</p>
 
 <p align="center">
-  <img src="screenshort/translate.jpg" alt="NTranslate translating selected English text to Vietnamese" width="820" />
+  <img src="https://img.shields.io/badge/macOS-26%2B-111827?logo=apple&logoColor=white" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Swift-6.3-F05138?logo=swift&logoColor=white" alt="Swift 6.3">
+  <img src="https://img.shields.io/badge/UI-AppKit-0A84FF" alt="AppKit">
+  <img src="https://img.shields.io/badge/dependencies-0-16A34A" alt="No package dependencies">
+  <a href="https://github.com/ninhnguyen375/NTranslate/releases"><img src="https://img.shields.io/github/v/release/ninhnguyen375/NTranslate?label=release&color=7C3AED" alt="Latest release"></a>
 </p>
 
-<p align="center"><em>Translate — dual-pane source / translation with speak, copy, and language controls</em></p>
+<p align="center"><a href="#download">Download</a> &nbsp; <a href="#features">Features</a> &nbsp; <a href="#shortcuts">Shortcuts</a> &nbsp; <a href="#how-it-works">How it works</a> &nbsp; <a href="#build-from-source">Build from source</a></p>
 
-<p align="center">
-  <img src="screenshort/learn-button.jpg" alt="NTranslate Learn mode with IPA, meanings, examples, and memory tips" width="820" />
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
+  <img src="docs/images/hero-light.webp" alt="NTranslate Study home, a Learn card and a bilingual dialogue">
+</picture>
 
-<p align="center"><em>Learn — vocabulary breakdown (IPA, synonyms, examples, quick tips)</em></p>
+## Why
 
-## Download
+Most translators forget a word the moment you close them. NTranslate keeps going: select text in any app, press a shortcut, read the answer next to your cursor, and save the word. It comes back as a review card just before you would forget it.
 
-Prebuilt Apple Silicon (arm64) builds are on **[Releases](https://github.com/ninhnguyen375/NTranslate/releases)**.
-
-Latest: **[macos-v1.5.150](https://github.com/ninhnguyen375/NTranslate/releases/tag/macos-v1.5.150)** — download `NTranslate-1.5.150-arm64.dmg`, drag the app into Applications, then:
-
-1. First open: Right-click → **Open** if Gatekeeper warns (Development signature, not notarized)
-2. Grant **Accessibility** in System Settings
-3. Run [9router](https://github.com/decolua/9router), open **Open Config File** from the menu bar (auto-created on first launch), set `apiKey`, then **Reload Config**
+<p align="center"><img src="docs/images/translate-demo.gif" alt="A translation streaming into the popup" width="820"></p>
 
 ## Features
 
-- Global hotkey (default `Option+D`) to translate the current selection
-- Popup near the cursor with **Translate**, **Proofread**, **Learn**, **Copy**, **Save Word**, and source/result speech controls
-- Clipboard PNG/TIFF image translation through a configured vision-capable multimodal model
-- Local translation history with persistent bookmarks and optional cached audio
-- **Proofread** (`Option+P`, or the popup button) grammar-checks the text in its own language
-- TTS for source and translated text with Play/Pause/Resume (voice models configurable)
-- Follows the system light/dark appearance
-- Configurable languages, prompts, hotkey, and UI size
-- Runtime config in Application Support (API key never needs to live in the repo)
-- Built for [9router](https://github.com/decolua/9router) (local OpenAI-compatible gateway)
+### Translate where you are reading
 
-## Requirements
+Select text and press `Option+D`. The popup opens near the cursor and the translation streams in, with notes on the words worth knowing.
 
-- macOS 26+ (see `Package.swift`)
-- Swift 6.3 toolchain (`swift-tools-version: 6.3`)
-- [9router](https://github.com/decolua/9router) running locally (recommended), or any OpenAI-compatible chat + speech API
-- Accessibility permission (to read selected text from other apps)
-- Optional: Apple code-signing identity for installing into `/Applications`
+<p align="center"><img src="docs/images/translate.webp" alt="Translate popup with source, translation and word notes" width="820"></p>
 
-## Quick start
+### Learn a word properly
 
-1. Install and start [9router](https://github.com/decolua/9router) (default API: `http://localhost:20128/v1`).
-2. Create an API key in the 9router dashboard and note a chat model (+ TTS model if you use Speak).
+`Option+L` builds a full card: pronunciation, CEFR level, how common the word is, meanings, synonyms and antonyms, examples from easy to hard, common collocations, word family and the words people confuse it with. Click any related word to open it in a second pane without losing your place. Pictures come from a web image search. Select a sentence instead and you get a breakdown of the sentence.
 
-```bash
-git clone https://github.com/<you>/NTranslate.git
-cd NTranslate
-cp config.json.example config.json
-# Edit config.json: set apiKey (from 9router), model, languages, etc.
-# Default apiBaseURL / apiSpeechURL already target 9router on localhost:20128.
-./install-app.sh
-```
+<p align="center"><img src="docs/images/learn.webp" alt="Learn card for the word resilient" width="820"></p>
 
-Then grant Accessibility:
+### Fix your own writing
 
-**System Settings → Privacy & Security → Accessibility → enable NTranslate**
+`Option+P` corrects the text in its own language and explains each change, so the same mistake is less likely next time.
 
-Use the installed app at `/Applications/NTranslate.app` (not a Terminal-run binary) so TCC attaches to the right client.
+<p align="center"><img src="docs/images/proofread.webp" alt="Proofread result with the corrected sentence and explanations" width="820"></p>
 
-### Dev run (without installing)
+### Translate what you cannot select
 
-```bash
-swift build -c release
-.build/release/translate
-```
+Copy an image and press `Option+D`: a menu, a scanned page, a screenshot. If you have [CleanShot X](https://cleanshot.com), `Option+Shift+A` captures text from any region of the screen and translates it in one step.
 
-macOS may treat a Terminal-launched binary as a different Accessibility client than the installed app bundle.
+<p align="center"><img src="docs/images/image.webp" alt="A photographed menu translated in the popup" width="820"></p>
 
-## Configuration
+### Study with spaced repetition
 
-| Location | Role |
+`Option+H` opens Study. Saved words are scheduled with a simplified SM-2 algorithm, and each session mixes seven question types: flip, cloze, recall, listen, contrast, collocation and word family. Auto mode picks the type from how well you know the card.
+
+<p align="center"><img src="docs/images/study-home.webp" alt="Study home with cards due, streak and question types" width="820"></p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/review-question.webp" alt="Cloze question"><br>Answer first, from memory.</td>
+    <td width="50%" valign="top"><img src="docs/images/review-answer.webp" alt="Answer card with pictures and examples"><br>Then see the whole card and grade yourself.</td>
+  </tr>
+</table>
+
+### Find new words at your level
+
+The app ships with a pack of 7,410 English to Vietnamese cards that opens without calling a model. Pick a CEFR level and sort each word into Known, Learn or Skip.
+
+<p align="center"><img src="docs/images/new-words.webp" alt="New Words screen at level B2" width="820"></p>
+
+### Read and speak real conversations
+
+Turn the words you are learning into a bilingual dialogue, or import your own. Lines can play one after another, and you can record yourself and get a pronunciation score with notes on each missed word.
+
+<p align="center"><img src="docs/images/reading.webp" alt="Bilingual dialogue with the target words underlined" width="820"></p>
+
+**Add Skill** installs a [Claude Code](https://claude.com/claude-code) skill that reads the project you are working on and writes dialogues about it, so you practise the meetings you really have.
+
+<p align="center"><img src="docs/images/passages.webp" alt="Saved dialogues grouped by topic" width="820"></p>
+
+### Ask anything
+
+`Option+K` opens a chat window with dictation, image attachments and optional web search.
+
+<p align="center"><img src="docs/images/ask.webp" alt="Ask window comparing affect and effect" width="820"></p>
+
+### Continue on your phone
+
+Scan a QR code from the menu bar to review cards, read dialogues and browse history in your phone's browser. By default the page is served straight from your Mac over [Tailscale](https://tailscale.com), and every request needs a private token.
+
+<p align="center"><img src="docs/images/phone.webp" alt="Phone study page: home, review card and dialogue" width="820"></p>
+
+### Keep everything
+
+History is searchable, filterable and stored as plain JSON. Point it at a synced folder to share it between Macs.
+
+<p align="center"><img src="docs/images/history.webp" alt="Translation history window" width="820"></p>
+
+## Shortcuts
+
+| Shortcut | Action |
 | --- | --- |
-| `config.json.example` | Template committed to the repo (placeholder `apiKey`) |
-| `config.json` | Local seed file — **gitignored**; copy from the example |
-| `~/Library/Application Support/NTranslate/config.json` | Runtime config the app actually reads |
+| `Option+D` | Translate the selection |
+| `Control+Option+D` | Copy the selection, then translate |
+| `Option+Shift+D` | Open an empty translate popup |
+| `Option+L` | Learn the selected word or sentence |
+| `Option+P` | Proofread the selection |
+| `Option+Shift+A` | Capture text from the screen and translate it (needs CleanShot X) |
+| `Option+H` | Open Study |
+| `Option+K` | Open Ask |
 
-On first launch, if the Application Support file is missing, the app **creates it automatically** from built-in defaults (empty `apiKey`). `install-app.sh` can also seed/overwrite it from the project file.
+Translate, Copy & Translate, Learn, Proofread, OCR and Study can be changed in **Settings > Shortcuts**.
 
-To overwrite from the project seed:
+## Download
 
-```bash
-FORCE_CONFIG=1 ./install-app.sh
+Apple Silicon builds are on **[Releases](https://github.com/ninhnguyen375/NTranslate/releases)**.
+
+Latest: **[macos-v1.5.150](https://github.com/ninhnguyen375/NTranslate/releases/tag/macos-v1.5.150)** — download `NTranslate-1.5.150-arm64.dmg`, drag the app into Applications, then:
+
+1. Right-click the app and choose **Open** if macOS warns about it. The build is signed for development and is not notarized.
+2. Allow NTranslate in **System Settings > Privacy & Security > Accessibility** so it can read your selection.
+3. Open **Settings** from the menu bar icon and enter your API address, key and model.
+
+NTranslate brings no AI service of its own. It works with any OpenAI-compatible API and is set up by default for [9router](https://github.com/decolua/9router), a gateway that runs on your Mac at `http://localhost:20128/v1`. Image translation needs a model that accepts images. The screenshots here come from the current source, so a few details may be newer than the latest release.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Selected text or clipboard image] --> B[NTranslate]
+    B <--> C[OpenAI-compatible API<br>chat, speech, transcription]
+    B <--> D[(Local history, audio, dialogues)]
+    E[(Built-in vocabulary pack)] --> B
+    D --> F[Spaced repetition]
+    F --> G[Study window]
+    F --> H[Phone over Tailscale]
 ```
 
-After editing the Application Support file, use the menu bar item **Reload Config**. Set `apiKey` (from the 9router dashboard) before translating.
+- **Native:** about 31,000 lines of Swift on AppKit, with no package dependencies.
+- **Selection:** read through the Accessibility API, with the clipboard as a fallback.
+- **Repeat lookups:** saved results and the vocabulary pack are reused before a model is called.
 
-### Important keys
+## Privacy
+
+- Text and images you translate go to the API address you configure. Speech and recordings go to the same kind of endpoint.
+- Learn cards send a short search query to DuckDuckGo to find pictures. Ask reaches the web only when you turn on web search.
+- History, audio and dialogues stay in `~/Library/Application Support/NTranslate`, or in the folder you choose.
+- The API key is kept in its own file with owner-only permissions, separate from `config.json`.
+
+## Build from source
+
+You need macOS 26 or later, a Swift 6.3 toolchain and a code-signing identity in your keychain. Pass its name in `SIGN_IDENTITY`; a self-signed one is enough for your own Mac.
+
+```bash
+git clone https://github.com/ninhnguyen375/NTranslate.git
+cd NTranslate
+cp config.json.example config.json   # set your API address, key and model
+SIGN_IDENTITY="Your Identity" ./install-app.sh   # build, sign, install to /Applications
+```
+
+`config.json` is ignored by git. Never commit a real key.
+
+| Command | What it does |
+| --- | --- |
+| `./Scripts/run-dev.sh` | Build and run without installing |
+| `./Scripts/check-all.sh` | Run the project checks |
+| `FORCE_CONFIG=1 ./install-app.sh` | Install and overwrite the runtime config with `config.json` |
+| `SKIP_UPLOAD=1 ./release-dmg.sh` | Package a DMG into `dist/` |
+
+<details>
+<summary>Configuration keys</summary>
+
+The app reads `~/Library/Application Support/NTranslate/config.json` and creates it on first launch. These are the main keys:
 
 ```json
 {
@@ -137,90 +210,37 @@ After editing the Application Support file, use the menu bar item **Reload Confi
 }
 ```
 
-Prompts (`systemPrompt`, `learnPrompt`, `sentenceLearnPrompt`, `grammarPrompt`, used by Proofread) and TTS model IDs are also in the example file. Learn uses `learnPrompt` for one whitespace-delimited token and `sentenceLearnPrompt` for phrases/sentences. Placeholders like `{{config.sourceLang}}` and `{{lang}}` are substituted at request time. `autoPrefetchSpeech` defaults to `false`; explicit speech always fetches on demand, and its button changes between Play, Pause, Resume, and loading.
+</details>
 
-## Image translation and local history
+<details>
+<summary>Accessibility permission looks stuck</summary>
 
-Clipboard PNG/TIFF images are normalized to PNG and sent to `apiBaseURL` as an OpenAI-compatible `image_url` data URL. The configured `model` must support vision/multimodal input. Image mode disables source language, Learn, source speech, and history recording; result speech remains available.
-
-Successful text Translate requests are stored newest-first in `~/Library/Application Support/NTranslate/history.json`. Optional speech bytes are stored under `~/Library/Application Support/NTranslate/audio/`. **Save Word** toggles a bookmark on the unchanged current translation, and **Translation History** in the status menu opens the retained local history window. Learn and image translations are not recorded.
-
-**Never commit a real `apiKey`.** Keep secrets only in Application Support or a local `config.json`.
-
-## How it works
-
-1. Select text in another app.
-2. Press the configured hotkey (default `Option+D`).
-3. NTranslate reads the selection via Accessibility, or falls back to the clipboard (optional simulated copy).
-4. Text is sent to `apiBaseURL` with `Authorization: Bearer <apiKey>`.
-5. A popup appears near the cursor with the result.
-
-## Accessibility troubleshooting
-
-If permission looks stuck after reinstall / rename / bundle id changes:
+Quit NTranslate, reset the permission, open the app from Applications and allow it again:
 
 ```bash
 tccutil reset Accessibility local.ninh.ntranslate
 ```
 
-1. Quit NTranslate  
-2. Open `/Applications/NTranslate.app`  
-3. Grant Accessibility again  
+</details>
 
-## Project layout
+<details>
+<summary>Project layout</summary>
 
 ```
-Sources/translate/   Swift sources (menu bar app, selection, API, UI)
-Tests/translateTests/
-screenshort/         README screenshots
-config.json.example  Public config template
-install-app.sh       Build, sign, install to /Applications
-Package.swift
+Sources/translate/   App source
+Tests/               Tests
+Resources/           Built-in vocabulary pack
+Companion/           Optional phone relay for Windows
+Scripts/             Development and check scripts
+docs/                Flow documentation and README images
 ```
 
-## Build / install script
+</details>
 
-`./install-app.sh` will:
+## Credits
 
-- `swift build -c release`
-- Refresh the local `NTranslate.app` bundle
-- Optionally rebuild icons from `icon.jpg`
-- Bump `CFBundleVersion` / display version
-- Install to `/Applications/NTranslate.app`
-- Seed Application Support config when missing
-- Code-sign and reopen the app
-
-Set your signing identity before install (see Security notes below). Version bump:
-
-```bash
-VERSION_BUMP=minor ./install-app.sh
-```
-
-## Release DMG
-
-Package a signed DMG (and optionally upload to GitHub Releases):
-
-```bash
-./release-dmg.sh                 # build + DMG + GitHub Release
-SKIP_UPLOAD=1 ./release-dmg.sh   # DMG only → dist/
-VERSION_BUMP=minor ./release-dmg.sh
-```
-
-Requires `gh` logged in for upload. Output lands in `dist/` (gitignored).
-
-## Privacy
-
-- Selected text and clipboard image bytes are sent to the API endpoint you configure (`apiBaseURL`); speech text is sent to `apiSpeechURL`.
-- Clipboard images are not saved to history, but successful text translations, bookmarks, and optional audio are stored locally at the history paths above.
-- Accessibility is used only to read the focused selection for translation.
-- The app does not ship with cloud credentials; you bring your own API.
-
-## Security notes for contributors
-
-- `config.json` is gitignored — do not force-add it.
-- Do not commit real API keys, `.env`, or signing certificates.
-- Prefer not to commit built binaries under `NTranslate.app/Contents/MacOS/`.
+The photos on the sample cards are public domain or CC0, found through [Openverse](https://openverse.org).
 
 ## License
 
-Choose and add a `LICENSE` file before publishing (e.g. MIT). Until then, all rights reserved by the author.
+No license has been chosen yet, so all rights are reserved by the author.
